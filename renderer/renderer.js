@@ -1642,7 +1642,10 @@ function wireLiveTab(tab) {
   const term = tab.term;
   tab.startedAt = Date.now();
 
-  term.onData((data) => sendInput(tab, data));
+  term.onData((data) => {
+    if (data.length >= 8) api.pasteLog(`term.onData tab=${tab.id} len=${data.length}`); // TEMP
+    sendInput(tab, data);
+  });
   term.onResize(({ cols, rows }) => api.resize(tab.id, cols, rows));
   wireImages(tab);
 
@@ -2063,6 +2066,7 @@ function copySelection() {
 function pasteClipboard() {
   const tab = tabs.get(activeId);
   const text = api.paste();
+  api.pasteLog(`pasteClipboard tab=${tab && tab.id} len=${text ? text.length : 0} from ${(new Error().stack || '').split('\n').slice(2, 4).map((l) => l.trim()).join(' <- ')}`); // TEMP
   if (tab && tab.paste) tab.paste.arm();
   // Through xterm rather than straight to the pty: it turns CRLF into CR and
   // wraps the text in bracketed-paste markers when the program asked for them,
@@ -2074,10 +2078,35 @@ function pasteClipboard() {
 
 // Windows Terminal behaviour: right-click copies a selection if there is one,
 // otherwise it pastes.
-panes.addEventListener('contextmenu', (e) => {
+//
+// Done on the right button's release rather than on `contextmenu`: one click
+// is one mouseup, while right-click pastes were sometimes arriving twice
+// (the pty write itself was checked and never duplicates). Capture phase, so xterm
+// cannot swallow it when a program has asked for mouse events. `contextmenu`
+// is still cancelled so no native menu opens. For a short while after a
+// right-click paste, a native paste event (which would make xterm paste the
+// same clipboard again) is dropped too.
+let rightPasteAt = 0;
+panes.addEventListener('mouseup', (e) => {
+  if (e.button !== 2) return;
+  if (!copySelection()) {
+    rightPasteAt = Date.now();
+    pasteClipboard();
+  }
+}, true);
+panes.addEventListener('contextmenu', (e) => e.preventDefault());
+// TEMP paste-debug: every mouse and clipboard event the panes see.
+for (const type of ['mousedown', 'mouseup', 'contextmenu', 'auxclick', 'paste', 'pointerdown', 'pointerup']) {
+  panes.addEventListener(type, (e) => {
+    if (type !== 'paste' && e.button !== 2) return;
+    api.pasteLog(`event ${type} button=${e.button} trusted=${e.isTrusted} ptr=${e.pointerType || ''} t=${e.timeStamp.toFixed(1)} target=${e.target.className || e.target.tagName}`);
+  }, true);
+}
+panes.addEventListener('paste', (e) => {
+  if (Date.now() - rightPasteAt > 1000) return;
   e.preventDefault();
-  if (!copySelection()) pasteClipboard();
-});
+  e.stopPropagation();
+}, true);
 
 // ------------------------------------------------------------------ font size
 

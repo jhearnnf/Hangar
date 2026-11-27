@@ -32,6 +32,7 @@ contextBridge.exposeInMainWorld('hangar', {
   recentSessions: (projectPath) => ipcRenderer.invoke('sessions:recent', { projectPath }),
 
   write: (id, data) => ipcRenderer.send('pty:write', { id, data }),
+  pasteLog: (line) => ipcRenderer.send('debug:paste-log', line), // TEMP paste-debug
   resize: (id, cols, rows) => ipcRenderer.send('pty:resize', { id, cols, rows }),
   claim: (id, cols, rows) => ipcRenderer.send('pty:claim', { id, cols, rows }),
   flow: (id, pause) => ipcRenderer.send('pty:flow', { id, pause }),

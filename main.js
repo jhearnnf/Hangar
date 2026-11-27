@@ -968,7 +968,18 @@ function spawnPty(shell, args, { cols, rows, cwd }) {
   });
 }
 
-ipcMain.on('pty:write', (_event, { id, data }) => sessions.write(id, data));
+// TEMP paste-debug: remove once the double right-click paste is found.
+const PASTE_LOG = path.join(os.tmpdir(), 'hangar-paste-debug.log');
+function pasteLog(line) {
+  try { fs.appendFileSync(PASTE_LOG, `${new Date().toISOString()} ${line}\n`); } catch { /* debug only */ }
+}
+global.hangarPasteLog = pasteLog;
+ipcMain.on('debug:paste-log', (_event, line) => pasteLog(`renderer ${line}`));
+
+ipcMain.on('pty:write', (_event, { id, data }) => {
+  if (data.length >= 8) pasteLog(`pty:write(ipc) id=${id} len=${data.length} ${JSON.stringify(data.slice(0, 24))}`);
+  sessions.write(id, data);
+});
 
 // 'desktop' is the window's name as a size owner. A terminal a phone has taken
 // the width of ignores this until the phone gives it back.

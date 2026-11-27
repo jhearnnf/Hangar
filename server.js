@@ -257,6 +257,8 @@ function createServer(deps) {
         return;
 
       case 'input':
+        // TEMP paste-debug
+        if (global.hangarPasteLog && String(message.data || '').length >= 8) global.hangarPasteLog(`pty:write(phone ${client.id}) id=${message.id} len=${String(message.data).length}`);
         sessions.write(message.id, String(message.data || ''));
         return;
 
