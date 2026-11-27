@@ -9,6 +9,7 @@ contextBridge.exposeInMainWorld('hangar', {
   startupState: (projectPath) => ipcRenderer.invoke('startup:state', projectPath),
   startScripts: (projectPath, commands) => ipcRenderer.invoke('startup:start', { projectPath, commands }),
   stopScripts: (projectPath) => ipcRenderer.invoke('startup:stop', projectPath),
+  stopLeftovers: (projectPath) => ipcRenderer.invoke('startup:stopLeftovers', projectPath),
   onStartupChanged: (cb) => ipcRenderer.on('startup:changed', (_event, state) => cb(state)),
   saveWorkspace: (projectPath, value) => ipcRenderer.invoke('workspace:save', { projectPath, value }),
   createProject: (name) => ipcRenderer.invoke('projects:create', { name }),

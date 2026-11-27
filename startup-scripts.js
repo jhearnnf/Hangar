@@ -3,6 +3,7 @@
 const { spawn, execFileSync } = require('child_process');
 const { defaultShell } = require('./shell');
 const { stripVTControlCharacters } = require('util');
+const { findLeftovers, scanProcesses, killTreeByPid } = require('./leftovers');
 
 function commandArgs(shell, command) {
   if (/pwsh|powershell/i.test(shell.file)) return [...shell.args, '-NonInteractive', '-Command', command];
@@ -10,11 +11,74 @@ function commandArgs(shell, command) {
   return [...shell.args, '-c', command];
 }
 
-function createStartupScripts({ launch = spawn, shell = defaultShell, changed = () => {}, killTree = stopTree } = {}) {
+// How long after a stop to look for leftovers. taskkill returns before Windows
+// has finished tearing every process down, and a process caught mid-exit would
+// look orphaned for a moment.
+const SCAN_DELAY_MS = 1000;
+// Opening a project's workspace checks for leftovers (a crashed Hangar leaves
+// its scripts running), but not more often than this per project.
+const RECHECK_MS = 15000;
+
+function createStartupScripts({
+  launch = spawn, shell = defaultShell, changed = () => {}, killTree = stopTree,
+  scan = scanProcesses, killPid = killTreeByPid, selfPid = process.pid, scanDelay = SCAN_DELAY_MS, now = Date.now,
+} = {}) {
   const projects = new Map();
+  // Per project: processes still running in its folder that nothing owns.
+  const strays = new Map();
+  const scanning = new Map();
+  const lastScan = new Map();
   function snapshot(projectPath) {
     const state = projects.get(projectPath);
-    return { projectPath, running: Boolean(state?.children.size), finishing: Boolean(state?.closing.size), output: state?.output || '' };
+    return {
+      projectPath, running: Boolean(state?.children.size), finishing: Boolean(state?.closing.size), output: state?.output || '',
+      leftovers: strays.get(projectPath) || [],
+    };
+  }
+  async function findFor(projectPath) {
+    const { rows, ports } = await scan();
+    return findLeftovers(rows, { projectPath, selfPid, ports });
+  }
+  /** Looks for leftovers in the folder and reports them through `changed`. Never throws. */
+  function checkLeftovers(projectPath, { force = true } = {}) {
+    if (scanning.has(projectPath)) return scanning.get(projectPath);
+    if (snapshot(projectPath).running) return Promise.resolve(snapshot(projectPath));
+    if (!force && now() - (lastScan.get(projectPath) || -Infinity) < RECHECK_MS) return Promise.resolve(snapshot(projectPath));
+    lastScan.set(projectPath, now());
+    const job = (async () => {
+      try {
+        const found = await findFor(projectPath);
+        // Scripts started while the scan ran own whatever it found now.
+        if (snapshot(projectPath).running) strays.delete(projectPath);
+        else if (found.length) strays.set(projectPath, found);
+        else strays.delete(projectPath);
+      } catch { /* A failed scan is no news, not an error worth showing. */ }
+      finally { scanning.delete(projectPath); }
+      changed(snapshot(projectPath));
+      return snapshot(projectPath);
+    })();
+    scanning.set(projectPath, job);
+    return job;
+  }
+  /** Ends the leftovers last reported for this folder, and only those. */
+  async function stopLeftovers(projectPath) {
+    const listed = strays.get(projectPath) || [];
+    if (!listed.length) return snapshot(projectPath);
+    await scanning.get(projectPath);
+    // Re-found rather than trusted: a pid listed a while ago may have exited
+    // and been reused by something else since.
+    const fresh = await findFor(projectPath);
+    const targets = fresh.filter((f) => listed.some((l) => l.pid === f.pid && l.created === f.created));
+    const errors = [];
+    for (const target of targets) {
+      try { await killPid(target.pid); } catch (err) { errors.push(`${target.pid}: ${err.message}`); }
+    }
+    const state = projects.get(projectPath);
+    if (state) append(state, errors.length ? `Could not stop leftovers: ${errors.join('; ')}\n` : 'Leftover processes stopped.\n');
+    await new Promise((resolve) => setTimeout(resolve, scanDelay));
+    await checkLeftovers(projectPath);
+    if (errors.length) throw new Error(errors.join('; '));
+    return snapshot(projectPath);
   }
   function append(state, text) {
     state.output = (state.output + stripVTControlCharacters(text)).slice(-64000);
@@ -32,6 +96,7 @@ function createStartupScripts({ launch = spawn, shell = defaultShell, changed = 
     if (previous) clearTimeout(previous.timer);
     const state = { projectPath, children: new Set(), closing: new Set(), output: '', timer: null };
     projects.set(projectPath, state);
+    strays.delete(projectPath);
     const selected = shell();
     for (const [index, command] of lines.entries()) {
       const label = `[${index + 1}]`;
@@ -63,7 +128,7 @@ function createStartupScripts({ launch = spawn, shell = defaultShell, changed = 
     changed(snapshot(projectPath));
     return snapshot(projectPath);
   }
-  function stop(projectPath) {
+  function stopTrees(projectPath) {
     const state = projects.get(projectPath);
     if (!state) return snapshot(projectPath);
     const errors = [];
@@ -76,14 +141,21 @@ function createStartupScripts({ launch = spawn, shell = defaultShell, changed = 
     if (errors.length) throw new Error(errors.join('; '));
     return snapshot(projectPath);
   }
+  function stop(projectPath) {
+    const result = stopTrees(projectPath);
+    // Then look for anything else still running in the folder, so a server
+    // that survives the stop is named rather than a mystery.
+    setTimeout(() => checkLeftovers(projectPath), scanDelay);
+    return result;
+  }
   function stopAll() {
     const errors = [];
     for (const projectPath of projects.keys()) {
-      try { stop(projectPath); } catch (err) { errors.push(err.message); }
+      try { stopTrees(projectPath); } catch (err) { errors.push(err.message); }
     }
     if (errors.length) throw new Error(errors.join('; '));
   }
-  return { start, stop, snapshot, stopAll };
+  return { start, stop, snapshot, stopAll, checkLeftovers, stopLeftovers };
 }
 
 function stopTree(child) {

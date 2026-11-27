@@ -59,14 +59,40 @@ window.createProjectWorkspace = function (api, runtimeChanged = () => {}) {
       output.textContent = state.runtime?.output || '';
       if (follow) output.scrollTop = output.scrollHeight;
     }
-    el('startupoutput').hidden = !(state.busy || state.runtime?.running || (state.runtime?.output && !state.outputDismissed));
+    const leftovers = state.runtime?.running ? [] : (state.runtime?.leftovers || []);
+    const list = el('startupleftoverlist');
+    list.replaceChildren(...leftovers.map((item) => {
+      const li = document.createElement('li');
+      const since = item.created ? new Date(item.created).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
+      const port = item.ports?.length ? ` · port ${item.ports.join(', ')}` : '';
+      li.textContent = `${item.label}${port} · pid ${item.pid}${since ? ` · since ${since}` : ''}`;
+      return li;
+    }));
+    el('startupleftovers').hidden = !leftovers.length;
+    el('stopleftovers').disabled = Boolean(state.busy || state.stoppingLeftovers);
+    el('stopleftovers').textContent = state.stoppingLeftovers ? 'Stopping…' : (leftovers.length > 1 ? 'Stop these too' : 'Stop this too');
+    el('startupoutput').hidden = !(state.busy || state.runtime?.running
+      || ((state.runtime?.output || leftovers.length) && !state.outputDismissed));
     el('startupoutputclose').hidden = Boolean(state.busy || state.runtime?.running);
+  }
+
+  // A new set of leftovers is news even if the output was closed, so it opens
+  // the panel again; the same set stays closed once closed.
+  function noticeLeftovers(state) {
+    const key = (state.runtime?.leftovers || []).map((item) => `${item.pid}@${item.created}`).join(',');
+    if (key && key !== state.leftoverKey) {
+      clearTimeout(state.dismissTimer);
+      state.dismissWhenStopped = false;
+      state.outputDismissed = false;
+    }
+    state.leftoverKey = key;
   }
 
   function dismissAfterStop(state) {
     clearTimeout(state.dismissTimer);
     if (!state.dismissWhenStopped || state.busy || state.runtime?.running || state.runtime?.finishing) return;
     state.dismissTimer = setTimeout(() => {
+      if (state.runtime?.leftovers?.length) return;
       state.outputDismissed = true;
       state.dismissWhenStopped = false;
       if (current === state) paintScripts();
@@ -78,6 +104,7 @@ window.createProjectWorkspace = function (api, runtimeChanged = () => {}) {
     const state = states.get(runtime.projectPath);
     if (!state) return;
     state.runtime = runtime;
+    noticeLeftovers(state);
     dismissAfterStop(state);
     if (current === state) {
       if (runtime.running) clearStartupHint();
@@ -86,6 +113,21 @@ window.createProjectWorkspace = function (api, runtimeChanged = () => {}) {
   });
   el('startupoutputclose').onclick = () => {
     if (current) { current.outputDismissed = true; paintScripts(); }
+  };
+  el('stopleftovers').onclick = async () => {
+    const state = current;
+    if (!state || state.busy || state.stoppingLeftovers || loading) return;
+    state.stoppingLeftovers = true;
+    paintScripts();
+    try {
+      state.runtime = await api.stopLeftovers(state.project.path);
+      noticeLeftovers(state);
+    } catch (err) {
+      status(state, 'Could not stop leftovers: ' + err.message, true);
+    } finally {
+      state.stoppingLeftovers = false;
+      if (current === state) paintScripts();
+    }
   };
 
   function updateScrollHint() {
@@ -173,6 +215,7 @@ window.createProjectWorkspace = function (api, runtimeChanged = () => {}) {
         states.set(project.path, state);
       }
       state.runtime = await api.startupState(project.path);
+      noticeLeftovers(state);
       runtimeChanged(state.runtime);
       if (ticket !== generation) return;
       current = state;

@@ -15,6 +15,8 @@ function setup() {
       querySelectorAll() { return [...fields.values()].filter((f) => f !== this); },
       focus() {}, select() {},
       setAttribute: vi.fn(),
+      children: [],
+      replaceChildren(...nodes) { this.children = nodes; },
     });
     return fields.get(id);
   }
@@ -32,7 +34,7 @@ function setup() {
   const window = { addEventListener: (name, fn) => { handlers[name] = fn; }, close: vi.fn() };
   vm.runInNewContext(fs.readFileSync(new URL('../renderer/local-app-url.js', import.meta.url), 'utf8'), { window, URL });
   vm.runInNewContext(fs.readFileSync(new URL('../renderer/workspace.js', import.meta.url), 'utf8'), {
-    window, document: { getElementById: get }, crypto: { randomUUID }, setTimeout, clearTimeout,
+    window, document: { getElementById: get, createElement: () => ({ textContent: '' }) }, crypto: { randomUUID }, setTimeout, clearTimeout,
   });
   const runtimeChanged = vi.fn();
   return { workspace: window.createProjectWorkspace(api, runtimeChanged), api, run, runtimeChanged, get, handlers, window };
@@ -205,4 +207,24 @@ it('ignores a stale project load when another project is selected', async () => 
   await first;
   expect(get('workspaceproject').textContent).toBe('Beta');
   expect(get('startupcommands').value).toBe('');
+});
+
+it('shows leftovers after a stop, reopens for a new set and stops them on request', async () => {
+  const { workspace, get, api, handlers } = setup();
+  api.stopLeftovers = vi.fn(async (projectPath) => ({ projectPath, running: false, output: 'Leftover processes stopped.\n', leftovers: [] }));
+  await workspace.show({ path: 'A', name: 'Alpha' });
+  const leftover = { pid: 10, created: 0, label: 'node vite.js --port 5199', ports: [5199] };
+  handlers.startup({ projectPath: 'A', running: false, output: '', leftovers: [leftover] });
+  expect(get('startupoutput').hidden).toBe(false);
+  expect(get('startupleftovers').hidden).toBe(false);
+  expect(get('startupleftoverlist').children[0].textContent).toBe('node vite.js --port 5199 · port 5199 · pid 10');
+  get('startupoutputclose').onclick();
+  expect(get('startupoutput').hidden).toBe(true);
+  handlers.startup({ projectPath: 'A', running: false, output: '', leftovers: [leftover] });
+  expect(get('startupoutput').hidden).toBe(true);
+  handlers.startup({ projectPath: 'A', running: false, output: '', leftovers: [leftover, { ...leftover, pid: 11 }] });
+  expect(get('startupoutput').hidden).toBe(false);
+  await get('stopleftovers').onclick();
+  expect(api.stopLeftovers).toHaveBeenCalledWith('A');
+  expect(get('startupleftovers').hidden).toBe(true);
 });

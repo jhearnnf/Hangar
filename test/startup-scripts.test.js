@@ -16,9 +16,37 @@ function setup() {
   });
   const killTree = vi.fn();
   const changed = vi.fn();
-  const runner = createStartupScripts({ launch, killTree, changed, shell: () => ({ file: 'powershell.exe', args: ['-NoLogo'] }) });
-  return { runner, children, launch, killTree, changed };
+  const scan = vi.fn(async () => ({ rows: [], ports: [] }));
+  const killPid = vi.fn(async () => {});
+  const runner = createStartupScripts({
+    launch, killTree, changed, scan, killPid, selfPid: 1000, scanDelay: 5,
+    shell: () => ({ file: 'powershell.exe', args: ['-NoLogo'] }),
+  });
+  return { runner, children, launch, killTree, changed, scan, killPid };
 }
+const ORPHAN = { pid: 10, ppid: 9, name: 'node.exe', exe: '', command: 'node "project\\server.js"', created: 5 };
+it('looks for leftovers after a stop and reports them', async () => {
+  const { runner, scan } = setup();
+  runner.start('project', 'npm run dev');
+  scan.mockResolvedValue({ rows: [ORPHAN], ports: [{ pid: 10, port: 3000 }] });
+  runner.stop('project');
+  await vi.advanceTimersByTimeAsync(10);
+  expect(runner.snapshot('project').leftovers).toEqual([expect.objectContaining({ pid: 10, ports: [3000] })]);
+  runner.start('project', 'npm run dev');
+  expect(runner.snapshot('project').leftovers).toEqual([]);
+});
+it('stops only leftovers that are still the same process', async () => {
+  const { runner, scan, killPid } = setup();
+  scan.mockResolvedValue({ rows: [ORPHAN, { ...ORPHAN, pid: 11, created: 6 }], ports: [] });
+  await runner.checkLeftovers('project');
+  // Pid 11 exited and its number was reused by something else.
+  scan.mockResolvedValueOnce({ rows: [ORPHAN, { ...ORPHAN, pid: 11, created: 99 }], ports: [] });
+  scan.mockResolvedValue({ rows: [], ports: [] });
+  const done = runner.stopLeftovers('project');
+  await vi.advanceTimersByTimeAsync(10);
+  expect((await done).leftovers).toEqual([]);
+  expect(killPid.mock.calls).toEqual([[10]]);
+});
 it('runs lines independently without persistent interactive shells and bounds output', () => {
   const { runner, launch, children } = setup();
   expect(runner.start('project', 'npm run dev\n\nnpm run api').running).toBe(true);

@@ -115,6 +115,11 @@
           <div id="startupoutput" class="startup-output" hidden>
             <button id="startupoutputclose" aria-label="Close startup output" title="Close output and edit commands" hidden>&times;</button>
             <pre id="startupoutputtext" tabindex="0" aria-label="Startup script output"></pre>
+            <div id="startupleftovers" role="status" hidden>
+              <p>Still running in this folder (not started by these scripts):</p>
+              <ul id="startupleftoverlist"></ul>
+              <button id="stopleftovers">Stop these too</button>
+            </div>
           </div>
         </div>
         <button id="runstartup" disabled>Run startup scripts</button>

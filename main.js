@@ -40,7 +40,14 @@ ipcMain.handle('workspace:open-app', async (_event, value) => {
 });
 const { createStartupScripts } = require('./startup-scripts');
 const startupScripts = createStartupScripts({ changed: (state) => toWindow('startup:changed', state) });
-ipcMain.handle('startup:state', (_event, projectPath) => startupScripts.snapshot(workspaceProject(projectPath)));
+ipcMain.handle('startup:state', (_event, projectPath) => {
+  const dir = workspaceProject(projectPath);
+  // Reports through startup:changed when it finishes; a crashed Hangar's
+  // scripts are still running and this is where they are found.
+  startupScripts.checkLeftovers(dir, { force: false });
+  return startupScripts.snapshot(dir);
+});
+ipcMain.handle('startup:stopLeftovers', (_event, projectPath) => startupScripts.stopLeftovers(workspaceProject(projectPath)));
 ipcMain.handle('startup:start', (_event, { projectPath, commands }) => startupScripts.start(workspaceProject(projectPath), commands));
 ipcMain.handle('startup:stop', (_event, projectPath) => startupScripts.stop(workspaceProject(projectPath)));
 

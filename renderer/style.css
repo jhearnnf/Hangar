@@ -68,6 +68,13 @@ html, body {
 .startup-output { position: absolute; inset: 0; border: 1px solid color-mix(in srgb, var(--line) 35%, transparent); border-radius: 4px; background: color-mix(in srgb, var(--bar) 35%, transparent); overflow: hidden; }
 .startup-output[hidden], #startupoutputclose[hidden] { display: none; }
 .startup-output pre { margin: 0; height: 100%; overflow: auto; padding: 8px 26px 8px 8px; font: 11px/1.5 Consolas, monospace; color: #00ff00; opacity: .35; user-select: text; white-space: pre-wrap; overflow-wrap: anywhere; scrollbar-width: thin; scrollbar-color: #343a46 transparent; }
+.startup-output:not([hidden]) { display: flex; flex-direction: column; }
+.startup-output pre { flex: 1 1 auto; min-height: 0; }
+#startupleftovers { flex: 0 0 auto; max-height: 60%; overflow: auto; padding: 6px 8px 8px; border-top: 1px solid color-mix(in srgb, var(--line) 35%, transparent); background: var(--bar); font-size: 11px; line-height: 1.4; }
+#startupleftovers[hidden] { display: none; }
+#startupleftovers p { margin: 0 0 4px; color: var(--current-text); }
+#startupleftovers ul { margin: 0 0 6px; padding: 0; list-style: none; font-family: Consolas, monospace; color: var(--dim); }
+#startupleftovers li { overflow-wrap: anywhere; }
 #startupoutputclose { position: absolute; top: 3px; right: 3px; padding: 0 6px; z-index: 1; font-size: 14px; line-height: 1.3; background: var(--bar); }
 .startup-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .startup-scroll-hint { visibility: hidden; color: var(--dim); font-size: 10px; line-height: 1.3; white-space: nowrap; }
