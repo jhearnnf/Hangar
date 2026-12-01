@@ -38,6 +38,24 @@ ipcMain.handle('workspace:open-app', async (_event, value) => {
   if (!url) throw new Error('Enter a valid localhost URL.');
   await electronShell.openExternal(url);
 });
+
+// Links clicked in a terminal (or anything else that tries to open a page)
+// go to the user's default browser, never to a Hangar-owned window. Only
+// web and mail links are passed on: a terminal can print anything, and
+// handing file: or custom-protocol URLs to the shell would run programs.
+function externalLink(value) {
+  try {
+    const url = new URL(String(value));
+    return ['http:', 'https:', 'mailto:'].includes(url.protocol) ? url.href : null;
+  } catch {
+    return null;
+  }
+}
+function openLinkExternally(value) {
+  const url = externalLink(value);
+  if (url) electronShell.openExternal(url).catch(() => {});
+}
+ipcMain.handle('link:open', (_event, value) => openLinkExternally(value));
 const { createStartupScripts } = require('./startup-scripts');
 const startupScripts = createStartupScripts({ changed: (state) => toWindow('startup:changed', state) });
 ipcMain.handle('startup:state', (_event, projectPath) => {
@@ -337,6 +355,18 @@ function createWindow() {
       // otherwise long test runs stall until you focus the window.
       backgroundThrottling: false,
     },
+  });
+
+  // Never let the UI spawn its own browser windows or navigate away from
+  // itself: hand any such URL to the default browser instead.
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    openLinkExternally(url);
+    return { action: 'deny' };
+  });
+  win.webContents.on('will-navigate', (event, url) => {
+    if (url === win.webContents.getURL()) return;
+    event.preventDefault();
+    openLinkExternally(url);
   });
 
   Menu.setApplicationMenu(applicationMenu());

@@ -1584,7 +1584,12 @@ function buildTab({ id, projectPath, projectName, title, state }) {
   const search = new SearchAddon.SearchAddon();
   term.loadAddon(fit);
   term.loadAddon(search);
-  term.loadAddon(new WebLinksAddon.WebLinksAddon());
+  // The addon's default handler calls window.open(), which in Electron makes
+  // a new Hangar window; send the link to the default browser instead.
+  term.loadAddon(new WebLinksAddon.WebLinksAddon((event, uri) => {
+    event.preventDefault();
+    window.hangar.openLink(uri);
+  }));
 
   term.loadAddon(new Unicode11Addon.Unicode11Addon());
   term.unicode.activeVersion = '11';
