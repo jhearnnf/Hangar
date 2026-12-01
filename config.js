@@ -28,6 +28,33 @@ const CONFIG_FILE = 'config.json';
 // listened on when someone has ticked the box.
 const DEFAULT_REMOTE_PORT = 7433;
 
+/**
+ * The Display tab: one switch per part of the sidebar that is there to be
+ * glanced at rather than used. All on by default, because each is something a
+ * person can see and turn off, and a part nobody knew existed is never turned
+ * on. `showResources` keeps its old name so a saved "off" still means off.
+ */
+const DISPLAY_FLAGS = [
+  'showResources', // CPU and RAM graph
+  'showSensors',   // temperature and power row
+  'sensorCpu',     // ...its CPU half
+  'sensorGpu',     // ...its GPU half
+  'sensorDrive',   // ...its NVMe drive line
+  'sensorWatts',   // ...wattages beside the temperatures
+  'showUsage',     // Claude usage bars
+  'showHint',      // the "+ or double-click" line at the foot
+];
+
+const DISPLAY_DEFAULTS = Object.fromEntries(DISPLAY_FLAGS.map((k) => [k, true]));
+
+/** Each flag from `from` when it is a boolean, from `fallback` otherwise. */
+function displayFlags(from, fallback = DISPLAY_DEFAULTS) {
+  const src = from || {};
+  return Object.fromEntries(DISPLAY_FLAGS.map((k) => [
+    k, typeof src[k] === 'boolean' ? src[k] : fallback[k],
+  ]));
+}
+
 const DEFAULTS = {
   projectsRoot: '',      // filled in by suggestions() — depends on where Hangar sits
   backupEnabled: false,  // off until someone says otherwise; it writes to disk
@@ -43,7 +70,7 @@ const DEFAULTS = {
   // outside this window and there is no answer that does nothing, so it starts
   // on the one most people here are running rather than on nobody.
   agent: DEFAULT_AGENT,
-  showResources: true,
+  ...DISPLAY_DEFAULTS,
 };
 
 /**
@@ -112,7 +139,7 @@ function parseConfig(raw) {
   // program the + button runs, and the only names it is allowed to name are
   // ones Hangar ships a row for.
   if (isAgentId(saved.agent)) out.agent = saved.agent;
-  if (typeof saved.showResources === 'boolean') out.showResources = saved.showResources;
+  for (const k of DISPLAY_FLAGS) if (typeof saved[k] === 'boolean') out[k] = saved[k];
 
   // The projects root is the one answer the setup screen always writes, so a
   // file without a usable one was not written by it — an empty object, or a
@@ -153,7 +180,7 @@ function resolveConfig(saved, { env = process.env, defaults = DEFAULTS } = {}) {
 
   return {
     projectsRoot,
-    showResources: typeof from.showResources === 'boolean' ? from.showResources : defaults.showResources,
+    ...displayFlags(from, defaults),
     // A backup with nowhere to go is off however it was asked for.
     backupEnabled: Boolean(backupEnabled && backupRoot),
     backupRoot,
@@ -234,7 +261,7 @@ function validateConfig(input, deps = {}) {
   }
 
   const extras = {
-    showResources: typeof given.showResources === 'boolean' ? given.showResources : DEFAULTS.showResources,
+    ...displayFlags(given),
     remoteEnabled: Boolean(given.remoteEnabled),
     remotePort: port,
     autoStart: Boolean(given.autoStart),
@@ -282,6 +309,7 @@ module.exports = {
   CONFIG_FILE,
   DEFAULTS,
   DEFAULT_REMOTE_PORT,
+  DISPLAY_FLAGS,
   detectDropbox,
   suggestions,
   parseConfig,

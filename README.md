@@ -947,6 +947,7 @@ meta-return it has nothing to do with.
 | `main.js` | Electron main: window, tray, startup entry, and the wiring between the rest |
 | `sessions.js` | Every running terminal — the ptys, their scrollback, names and stages |
 | `processes.js` | What those terminals are running underneath them, and what it costs |
+| `sensors.js` | Temperatures and power, read from MSI Afterburner, HWiNFO or `nvidia-smi` — parsing tested |
 | `server.js` | The local server a phone talks to |
 | `devices.js` | Pairing codes and the keys paired phones hold — pure, tested |
 | `discovery.js` | Answering "any Hangars out there?", and which addresses to offer |
@@ -959,6 +960,7 @@ meta-return it has nothing to do with.
 | `preload.js` | `contextBridge` surface — pty IPC plus Electron clipboard |
 | `renderer/classify.js` | Naming and stage detection — pure, tested, no DOM |
 | `renderer/renderer.js` | Sidebar, tabs, xterm instances, flow control, shortcuts |
+| `renderer/sensors-ui.js` | Draws the temperature/power row and the list it opens |
 | `renderer/style.css` | The whole UI, such as it is |
 | `assets/icon.svg` | Icon source — everything else in `assets/` is generated from it |
 | `tools/make-icon.js` | Rasterises the icon and packs the `.ico` |

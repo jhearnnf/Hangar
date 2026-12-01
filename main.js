@@ -18,6 +18,7 @@ const { mirror, sweepDetached } = require('./backup');
 const { createUsageReader } = require('./usage');
 const { createCodexUsageReader } = require('./codex-usage');
 const { createMonitor, createSystemReader } = require('./processes');
+const { createSensorMonitor } = require('./sensors');
 const { createSessions } = require('./sessions');
 const { recentFor } = require('./transcripts');
 const { recentFor: recentCodexFor } = require('./codex-sessions');
@@ -1012,6 +1013,15 @@ monitor.useSessions(() => sessions.list());
 monitor.on((view) => toWindow('processes:view', view));
 
 ipcMain.handle('system:stats', () => system.read());
+
+// Temperatures and power, read from Afterburner and HWiNFO rather than from the
+// hardware — see `sensors.js` for why. Polled alongside the sparkline, and the
+// child behind it stops on its own once the polling does.
+const sensors = createSensorMonitor({
+  log: (line) => { if (process.env.HANGAR_DEBUG) console.log(`[sensors] ${line}`); },
+});
+ipcMain.handle('system:sensors', () => sensors.read());
+app.on('will-quit', () => sensors.stop());
 
 ipcMain.handle('processes:start', () => ({
   ok: monitor.start(),

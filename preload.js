@@ -61,6 +61,7 @@ contextBridge.exposeInMainWorld('hangar', {
   // them. The cheap half is polled; the expensive half is only measured between
   // start() and stop(), which the panel calls as it opens and closes.
   system: () => ipcRenderer.invoke('system:stats'),
+  sensors: () => ipcRenderer.invoke('system:sensors'),
   processes: {
     start: () => ipcRenderer.invoke('processes:start'),
     stop: () => ipcRenderer.invoke('processes:stop'),

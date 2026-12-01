@@ -214,6 +214,187 @@ body.workspace-resizing, body.workspace-resizing * { cursor: ns-resize !importan
   font-variant-numeric: tabular-nums;
 }
 
+/* ------------------------------------------------- temperatures and power */
+
+/* Two lines, one per chip, on a shared grid so the columns line up down the
+   row: name, temperature, heat bar, wattage. Temperatures are the bright,
+   barred column; wattages are the dim one flush right. See sensors-ui.js. */
+.sensors { flex: 0 0 auto; }
+.sensors[hidden] { display: none; }
+
+.sensors-head {
+  display: grid;
+  grid-template-columns: 22px 34px minmax(0, 1fr) 40px 10px;
+  column-gap: 7px;
+  row-gap: 1px;
+  align-items: center;
+  width: 100%;
+  padding: 2px 12px 7px;
+  border: 0;
+  background: transparent;
+  color: var(--faint);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.sensors-head:hover { background: #10131a; }
+.sensors-head:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
+
+/* The cells sit on the button's grid directly. */
+.sensors-line { display: contents; }
+.sensors-line[hidden] { display: none; }
+
+.sensors-name {
+  grid-column: 1;
+  font-size: 9px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--faint);
+}
+
+.sensors-temp {
+  grid-column: 2;
+  color: var(--text);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.sensors-gauge { grid-column: 3; display: flex; }
+.sensors-gauge .sbar { flex: 1; }
+
+.sensors-watts {
+  grid-column: 4;
+  color: var(--dim);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.sensors-caret {
+  grid-column: 5;
+  grid-row: 1 / span 3;
+  align-self: center;
+  color: var(--dim);
+  font-size: 11px;
+  line-height: 1;
+  text-align: center;
+  transition: transform 120ms ease;
+}
+
+.sensors-head:hover .sensors-caret { color: var(--text); }
+
+.sensors-head[aria-expanded="true"] .sensors-caret { transform: rotate(90deg); }
+
+/* A number and its unit: the unit is always fainter than what it qualifies. */
+.sensors .su { color: var(--faint); font-size: 0.85em; }
+.sensors-temp.warm, .sensors .sl-value.warm { color: var(--st-implementing); }
+.sensors-temp.hot, .sensors .sl-value.hot { color: var(--st-planning); }
+
+/* The bar: a hairline track with the reading drawn over it. Blue while it's
+   fine, the sidebar's busy and stop colours once it isn't. Power bars are
+   the dim neutral, because a big number there is a fact, not a warning. */
+.sbar {
+  position: relative;
+  display: block;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--line);
+  overflow: hidden;
+}
+
+.sbar i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: 2px;
+  background: var(--accent);
+  opacity: 0.75;
+}
+
+.sbar.warm i { background: var(--st-implementing); opacity: 1; }
+.sbar.hot i { background: var(--st-planning); opacity: 1; }
+.sbar.power i { background: var(--dim); opacity: 0.8; }
+
+/* ---- the list it opens */
+
+.sensors-list {
+  max-height: 260px;
+  overflow-y: auto;
+  padding: 0 12px 8px;
+  border-top: 1px dashed var(--line);
+  font-size: 10px;
+  line-height: 1.6;
+}
+
+.sensors-list[hidden] { display: none; }
+
+/* The project list's thin dark scrollbar, not the default white one. */
+.sensors-list::-webkit-scrollbar { width: 6px; }
+.sensors-list::-webkit-scrollbar-track { background: transparent; }
+.sensors-list::-webkit-scrollbar-thumb { background: #22262f; border-radius: 3px; }
+.sensors-list::-webkit-scrollbar-thumb:hover { background: #343a46; }
+
+.sl-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 8px 0 2px;
+}
+
+.sl-title {
+  min-width: 0;
+  color: var(--faint);
+  font-size: 9px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sl-aside { color: var(--dim); font-size: 9px; white-space: nowrap; }
+.sl-aside .sv { color: var(--text); font-variant-numeric: tabular-nums; }
+
+.sl-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 54px 44px;
+  column-gap: 8px;
+  align-items: center;
+}
+
+.sl-row.plain { grid-template-columns: minmax(0, 1fr) auto; }
+.sl-row.threads { grid-template-columns: 44px minmax(0, 1fr); align-items: start; }
+
+.sl-label {
+  color: var(--dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sl-value {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.sl-row.plain .sl-value { color: var(--dim); }
+
+.sl-threads {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 0 4px;
+  color: var(--dim);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.sl-threads .warm { color: var(--st-implementing); }
+.sl-threads .hot { color: var(--st-planning); }
+
 .usage {
   flex: 0 0 auto;
   display: flex;
@@ -1182,6 +1363,25 @@ button.proc-row:hover { background: #1a1e26; }
    turning them back on is one click, and the block does not jump about. */
 .setup-sub { margin-top: 4px; }
 .setup-sub.off { opacity: 0.4; }
+
+/* Sub-options of the switch above them (Display tab). */
+.setup-indent { margin: 6px 0 0 22px; }
+.setup-indent .setup-check { font-size: 11px; }
+.setup-field[data-panel="display"] .setup-help { margin-bottom: 10px; }
+.setup-field[data-panel="display"] > .setup-check { margin-top: 10px; }
+
+/* Display switches that only hide something: the body carries a class per
+   part that is off, so nothing that draws these parts has to know. */
+body.hide-usage #usage,
+body.hide-hint #sidehint,
+body.hide-sensor-cpu .sensors-line.cpu,
+body.hide-sensor-gpu .sensors-line.gpu,
+body.hide-sensor-drive .sensors-line.drive,
+body.hide-sensor-watts .sensors-watts { display: none !important; }
+
+/* With the wattages off, their column goes too rather than leaving a gap. */
+body.hide-sensor-watts .sensors-head { grid-template-columns: 22px 34px minmax(0, 1fr) 10px; }
+body.hide-sensor-watts .sensors-caret { grid-column: 4; }
 
 .setup-note {
   margin: 6px 0 0;

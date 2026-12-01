@@ -2523,10 +2523,29 @@ async function refreshAgentUsage(id) {
 }
 
 let showResources = true;
+let showSensors = true;
+
+/**
+ * The Display tab. The graph and the temperature row each stop polling when
+ * off; the rest only hide, through a class on <body> per part (see style.css).
+ */
 function applyResourceSetting(config) {
-  showResources = config.showResources !== false;
+  const on = (k) => config[k] !== false;
+  showResources = on('showResources');
+  showSensors = on('showSensors');
   $('spark').hidden = !showResources;
+  if (!showSensors) $('sensors').hidden = true;
+
+  const body = document.body.classList;
+  body.toggle('hide-usage', !on('showUsage'));
+  body.toggle('hide-hint', !on('showHint'));
+  body.toggle('hide-sensor-cpu', !on('sensorCpu'));
+  body.toggle('hide-sensor-gpu', !on('sensorGpu'));
+  body.toggle('hide-sensor-drive', !on('sensorDrive'));
+  body.toggle('hide-sensor-watts', !on('sensorWatts'));
+
   if (showResources) tickSpark();
+  if (showSensors) tickSensors();
 }
 
 /**
@@ -2637,6 +2656,107 @@ async function tickSpark() {
   drawSpark();
 }
 
+// ------------------------------------------------ temperatures and power
+
+/**
+ * The row under the sparkline. Its numbers come from MSI Afterburner and
+ * HWiNFO via the main process (see `sensors.js`), on the sparkline's clock; the
+ * child that reads them stops on its own once this stops asking, so turning the
+ * resources setting off is enough to turn it off.
+ */
+
+const sensorsBox = $('sensors');
+const sensorsHead = $('sensorshead');
+const sensorsList = $('sensorslist');
+
+let sensorsOpen = localStorage.getItem('sensorsOpen') === '1';
+let lastSensors = null;
+
+function showSensorsOpen() {
+  sensorsHead.setAttribute('aria-expanded', String(sensorsOpen));
+  sensorsList.hidden = !sensorsOpen;
+  if (sensorsOpen && lastSensors) SensorsUI.paintList(sensorsList, lastSensors);
+}
+
+sensorsHead.addEventListener('click', () => {
+  sensorsOpen = !sensorsOpen;
+  localStorage.setItem('sensorsOpen', sensorsOpen ? '1' : '0');
+  showSensorsOpen();
+});
+showSensorsOpen();
+
+/** Every Display tickbox, as the config flags they are named for. */
+function displayChoices() {
+  const out = {};
+  for (const box of document.querySelectorAll('[data-display]')) out[box.dataset.display] = box.checked;
+  return out;
+}
+
+/** The CPU / GPU / watts boxes are dimmed while the row itself is off. */
+function paintSensorSub() {
+  const on = document.querySelector('[data-display="showSensors"]').checked;
+  $('setupsensorsub').classList.toggle('off', !on);
+}
+
+document.querySelector('[data-display="showSensors"]').addEventListener('change', paintSensorSub);
+
+/**
+ * Which of those tools answered, for the line under the setting. The reader may
+ * still be starting when Settings opens, so this waits a few ticks for its
+ * first line before saying anything.
+ */
+async function paintSensorSources() {
+  const out = $('setupsensors');
+  out.textContent = 'Looking for sensor sources…';
+  let reading = null;
+  for (let i = 0; i < 6; i += 1) {
+    try { reading = await api.sensors(); } catch { reading = null; }
+    if (!reading || !reading.pending) break;
+    await new Promise((r) => setTimeout(r, 1000));
+  }
+  if (!reading || !reading.available) {
+    out.textContent = 'Temperature and power readings are Windows-only for now.';
+    return;
+  }
+  if (reading.pending) { out.textContent = ''; return; }
+
+  const names = { afterburner: 'MSI Afterburner', hwinfo: 'HWiNFO', nvidia: 'the NVIDIA driver', drives: 'your NVMe drives' };
+  const found = reading.sources.map((s) => names[s] || s);
+  const h = reading.headline;
+  if (!found.length) {
+    out.textContent = 'Found nothing to read from right now, so the temperature line is hidden.';
+  } else if (h.cpuTemp == null) {
+    out.textContent = `Reading from ${found.join(' and ')}. No CPU temperature yet — start Afterburner or HWiNFO for that.`;
+  } else {
+    out.textContent = `Reading from ${found.join(' and ')}.`;
+  }
+}
+
+async function tickSensors() {
+  if (!showSensors) { sensorsBox.hidden = true; return; }
+  let reading;
+  try {
+    reading = await api.sensors();
+  } catch {
+    return;
+  }
+  if (!reading || !reading.available) { sensorsBox.hidden = true; return; }
+  if (reading.pending) return; // the reader is starting; keep whatever is shown
+
+  // Nothing to show means neither tool is running (or HWiNFO has no sensors
+  // ticked for the gadget), and an empty row would only be a question mark.
+  if (!reading.sources.length) { sensorsBox.hidden = true; return; }
+  sensorsBox.hidden = false;
+
+  SensorsUI.paintHead(sensorsHead, reading.headline, reading.limits);
+
+  const from = reading.sources.map((s) => ({ hwinfo: 'HWiNFO', nvidia: 'the NVIDIA driver', drives: 'Windows (drives)' }[s] || 'MSI Afterburner')).join(' and ');
+  sensorsHead.title = `Temperature and power draw, from ${from}. Click for every reading.`;
+
+  lastSensors = reading;
+  if (sensorsOpen) SensorsUI.paintList(sensorsList, reading);
+}
+
 window.addEventListener('resize', drawSpark);
 
 /**
@@ -2651,6 +2771,8 @@ async function startSpark() {
     if (showResources) await api.system();
   } catch { /* the interval below will try again */ }
   setInterval(tickSpark, SPARK_TICK_MS);
+  // Its own clock, so the temperatures can be on with the graph off.
+  setInterval(tickSensors, SPARK_TICK_MS);
 }
 
 // ------------------------------------------------------- the processes panel
@@ -2949,9 +3071,9 @@ function paintRemoteBox() {
   $('remotepair').disabled = !setupRemote.checked;
 }
 
-// --------------------------------------------------------- the five groups
+// ---------------------------------------------------------- the six groups
 
-const PANELS = ['projects', 'agent', 'backups', 'phone', 'startup'];
+const PANELS = ['projects', 'agent', 'display', 'backups', 'phone', 'startup'];
 let panel = 'projects';
 
 function showPanel(name, { firstRun = false } = {}) {
@@ -3252,7 +3374,11 @@ async function openSetup(state) {
   setupRemote.checked = Boolean(config.remoteEnabled);
   setupRemotePort.value = String(config.remotePort || 7433);
   setupAutoStart.checked = Boolean(config.autoStart);
-  $('setupresources').checked = config.showResources !== false;
+  for (const box of document.querySelectorAll('[data-display]')) {
+    box.checked = config[box.dataset.display] !== false;
+  }
+  paintSensorSub();
+  paintSensorSources();
   setupMinimised.checked = Boolean(config.startMinimised);
   paintRemoteBox();
 
@@ -3340,7 +3466,7 @@ async function submitSetup() {
       autoStart: setupAutoStart.checked,
       startMinimised: setupMinimised.checked,
       agent: chosenAgent(),
-      showResources: $('setupresources').checked,
+      ...displayChoices(),
     });
   } catch (err) {
     result = { ok: false, field: null, message: err.message };

@@ -41,6 +41,25 @@
       </span>
     </button>
 
+    <!-- Temperatures and power, borrowed from MSI Afterburner and HWiNFO when
+         either is running; hidden when neither is. Click for every reading
+         they publish, with the wattages gathered at the top. -->
+    <div id="sensors" class="sensors" hidden>
+      <button id="sensorshead" class="sensors-head" aria-expanded="false" aria-controls="sensorslist">
+        <span class="sensors-line cpu">
+          <span class="sensors-name">cpu</span><span class="sensors-temp">—</span><span class="sensors-gauge"></span><span class="sensors-watts"></span>
+        </span>
+        <span class="sensors-line gpu">
+          <span class="sensors-name">gpu</span><span class="sensors-temp">—</span><span class="sensors-gauge"></span><span class="sensors-watts"></span>
+        </span>
+        <span class="sensors-line drive" hidden>
+          <span class="sensors-name">ssd</span><span class="sensors-temp">—</span><span class="sensors-gauge"></span><span class="sensors-watts"></span>
+        </span>
+        <span class="sensors-caret" aria-hidden="true">▸</span>
+      </button>
+      <div id="sensorslist" class="sensors-list" hidden></div>
+    </div>
+
     <div id="usage" class="usage" hidden>
       <div class="usage-row">
         <span class="usage-name fiveHour">5h</span>
@@ -58,8 +77,8 @@
     </div>
 
     <div class="side-foot">
-      <span class="key">+</span> or double-click opens <span id="footagent">claude</span> &middot;
-      hold <span class="key">shift</span> for a shell
+      <span id="sidehint"><span class="key">+</span> or double-click opens <span id="footagent">claude</span> &middot;
+      hold <span class="key">shift</span> for a shell</span>
       <div class="side-controls">
         <button id="opensettings" class="side-settings" title="Settings">Settings</button>
         <div class="agent-picker">
@@ -283,6 +302,7 @@
     <div id="setuptabs" class="setup-tabs" hidden role="tablist">
       <button class="setup-tab" data-panel="projects" role="tab">Projects</button>
       <button class="setup-tab" data-panel="agent" role="tab">Agent</button>
+      <button class="setup-tab" data-panel="display" role="tab">Display</button>
       <button class="setup-tab" data-panel="backups" role="tab">Backups</button>
       <button class="setup-tab" data-panel="phone" role="tab">Phone</button>
       <button class="setup-tab" data-panel="startup" role="tab">Startup</button>
@@ -301,9 +321,61 @@
         <button id="setupprojectsbrowse" class="modal-btn">Browse…</button>
       </div>
       <div id="setupprojectserror" class="modal-error"></div>
+    </div>
+
+    <!-- Display -------------------------------------------------------- -->
+    <!-- Each box is keyed by data-display to the config flag of the same
+         name, so adding one here and to DISPLAY_FLAGS is all a new switch
+         takes. Changes apply on Save, without a restart. -->
+    <div class="setup-field" data-panel="display">
+      <span class="setup-label">What the sidebar shows</span>
+
       <label class="setup-check">
-        <input id="setupresources" type="checkbox" checked />
-        <span>Show CPU and RAM displays</span>
+        <input type="checkbox" data-display="showResources" />
+        <span>CPU and RAM graph</span>
+      </label>
+
+      <label class="setup-check">
+        <input type="checkbox" data-display="showSensors" />
+        <span>Temperatures and power</span>
+      </label>
+      <div id="setupsensorsub" class="setup-sub setup-indent">
+        <label class="setup-check">
+          <input type="checkbox" data-display="sensorCpu" />
+          <span>CPU</span>
+        </label>
+        <label class="setup-check">
+          <input type="checkbox" data-display="sensorGpu" />
+          <span>GPU</span>
+        </label>
+        <label class="setup-check">
+          <input type="checkbox" data-display="sensorDrive" />
+          <span>Drives (NVMe)</span>
+        </label>
+        <label class="setup-check">
+          <input type="checkbox" data-display="sensorWatts" />
+          <span>Power draw (W) beside the temperatures</span>
+        </label>
+      </div>
+      <p class="setup-help">
+        Temperatures and power are read from tools that already measure them — Hangar
+        doesn't install a hardware driver of its own. An NVIDIA card's temperature and
+        power, and NVMe drive temperatures, work with nothing extra. CPU temperature and power need
+        <b>MSI Afterburner</b> or <b>HWiNFO</b> running; set either to start with Windows,
+        minimised. For more from HWiNFO (VRMs, drives, power per component), open its
+        Settings &rarr; HWiNFO Gadget, enable reporting, and tick "Report value in Gadget"
+        on each sensor you want. Click the row in the sidebar for every reading.
+      </p>
+      <p id="setupsensors" class="setup-help setup-sensors"></p>
+
+      <label class="setup-check">
+        <input type="checkbox" data-display="showUsage" />
+        <span>Claude usage bars (5h and 7d)</span>
+      </label>
+
+      <label class="setup-check">
+        <input type="checkbox" data-display="showHint" />
+        <span>Shortcut hint at the foot of the sidebar</span>
       </label>
     </div>
 
@@ -484,4 +556,5 @@
 <script src="workspace.js"></script>
 <script src="workspace-resize.js"></script>
 <script src="pasted-images.js"></script>
+<script src="sensors-ui.js"></script>
 <script src="renderer.js"></script>

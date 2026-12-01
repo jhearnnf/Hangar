@@ -31,6 +31,22 @@ describe('resource display preference', () => {
     const saved = parseConfig(JSON.stringify(result.config));
     expect(resolveConfig(saved, { env: {} }).showResources).toBe(false);
   });
+
+  it('round-trips every Display switch on its own, all on by default', () => {
+    const { DISPLAY_FLAGS } = require('../config.js');
+    const fresh = resolveConfig({ projectsRoot: PROJECTS }, { env: {} });
+    for (const k of DISPLAY_FLAGS) expect(fresh[k]).toBe(true);
+
+    const input = { projectsRoot: PROJECTS, showResources: false, showSensors: true, sensorWatts: false, showHint: false };
+    const result = validateConfig(input, diskOf(PROJECTS));
+    const back = resolveConfig(parseConfig(JSON.stringify(result.config)), { env: {} });
+    expect(back).toMatchObject({ showResources: false, showSensors: true, sensorWatts: false, showHint: false, showUsage: true });
+  });
+
+  it('ignores a hand-edited non-boolean switch', () => {
+    const saved = parseConfig(JSON.stringify({ projectsRoot: PROJECTS, showSensors: 'no' }));
+    expect(resolveConfig(saved, { env: {} }).showSensors).toBe(true);
+  });
 });
 
 describe('detectDropbox', () => {
