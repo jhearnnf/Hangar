@@ -6,8 +6,9 @@ const {
 const path = require('path');
 const os = require('os');
 const fs = require('fs');
-const { execFile } = require('child_process');
+const { execFile, spawn: spawnProcess } = require('child_process');
 const pty = require('node-pty');
+const { createHostClient, hostAddress } = require('./pty-host-client');
 const { defaultShell, argsFor, listProjects, PROJECT_IGNORE } = require('./shell');
 const { validateProjectName } = require('./project-name');
 const { checkProjectDelete } = require('./project-delete');
@@ -91,10 +92,15 @@ let win = null;
  * fighting the first for the port — and losing, silently. The second copy hands
  * its launch to the first, which shows itself, which is what the click meant.
  */
+const RESTART_FLAG = '--restart';
 const onlyInstance = app.requestSingleInstanceLock();
 if (!onlyInstance) app.quit();
 
-app.on('second-instance', () => {
+app.on('second-instance', (_event, argv) => {
+  // `npm run restart` - a second launch whose only job is to ask this one to
+  // restart. Usually typed by the agent in one of Hangar's own terminals after
+  // changing Hangar, which is why the terminals have to survive it.
+  if (argv.includes(RESTART_FLAG)) { restartHangar(); return; }
   if (!win) return;
   if (win.isMinimized()) win.restore();
   if (!win.isVisible()) win.show();
@@ -251,6 +257,7 @@ function paintTray() {
     { label: running === 1 ? '1 terminal running' : `${running} terminals running`, enabled: false },
     { label: phone, enabled: false },
     { type: 'separator' },
+    { label: 'Restart Hangar (terminals keep running)', click: () => restartHangar() },
     { label: 'Quit Hangar', click: () => app.quit() },
   ]));
 
@@ -439,12 +446,44 @@ if (process.platform === 'darwin') app.setName('Hangar');
 // *this* launch that is no longer true a moment later.
 let hiddenLaunch = startedHidden();
 let quitting = false;
+// Set by restartHangar(): this quit is a restart, so the terminals are left
+// running in the pty host for the next Hangar to pick up.
+let restarting = false;
 
 app.on('before-quit', () => { quitting = true; });
 
+/**
+ * Quit and come straight back, leaving every terminal running.
+ *
+ * The terminals are in the pty host, not in this process, so this process can
+ * go: the next one connects to the same host and adopts them, scrollback and
+ * all. Everything Hangar is made of - main process, preload, window - is
+ * reloaded from disk, which is how a change to Hangar takes effect.
+ */
+function restartHangar() {
+  if (restarting) return;
+  if (!host.connected()) {
+    // The terminals are in this process after all (the host would not start),
+    // and a restart would kill the one asking for it.
+    console.error('Hangar: not restarting, the terminals are not in the pty host');
+    return;
+  }
+  restarting = true;
+  // Never come back hidden: whoever asked for the restart is looking at it.
+  app.relaunch({ args: process.argv.slice(1).filter((a) => a !== '--hidden' && a !== RESTART_FLAG) });
+  app.quit();
+}
+
+ipcMain.on('app:restart', () => restartHangar());
+
 // Settings first: the window's very first IPC call asks for them, and the
 // projects root decides what the sidebar is a listing of.
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
+  // A second launch is on its way out (it has handed itself to the first). It
+  // must not connect to the pty host on the way: the host listens to the
+  // newest client, and would drop the Hangar that is actually running.
+  if (!onlyInstance) return;
+
   // The window's `icon:` is ignored on macOS, and the .ico beside it is not a
   // format the Dock reads, so the Dock is set from a png here or it shows
   // Electron's own icon. The pngs are rasterised by `npm run icon` rather than
@@ -464,6 +503,15 @@ app.whenReady().then(() => {
   // config was rolled back — so both have to agree before a launch shows
   // nothing.
   hiddenLaunch = hiddenLaunch && current.startMinimised;
+
+  // Before the window or a phone can ask what is running: connecting adopts
+  // every terminal the last Hangar left in the host.
+  try {
+    await host.ensure();
+  } catch (err) {
+    hostFailed = true;
+    console.error('Hangar: no pty host, terminals will not survive a restart', err);
+  }
 
   applyStartup(current);
   applyTray(current);
@@ -774,15 +822,32 @@ ipcMain.handle('usage:agent', (_event, id) => {
 // editing happens in Cursor rather than in here. Detached, so closing the
 // window stays instant however much is left to copy.
 let quitSweepStarted = false;
-app.on('before-quit', () => {
+let hostClosed = false;
+app.on('before-quit', (event) => {
+  // The kills below go down a pipe to the pty host, and a process that exits
+  // straight after writing them may take them with it. So the first quit is
+  // held until the pipe has flushed, and then quits for real.
+  if (!restarting && !hostClosed && host.connected()) {
+    event.preventDefault();
+    hostClosed = true;
+    sessions.killAll();
+    let finished = false;
+    const done = () => { if (!finished) { finished = true; app.quit(); } };
+    host.close(done);
+    setTimeout(done, 1500);
+    return;
+  }
+  if (restarting) host.close();
+
   if (quitSweepStarted) return;
   quitSweepStarted = true;
 
   // The terminals used to die with the window because they belonged to it.
-  // They belong to this process now and outlive a closed window on purpose, so
-  // the quit is where they end — before the sweep below, so the copy it makes
-  // is of a folder nothing is still writing to.
-  sessions.killAll();
+  // They belong to the pty host now and outlive this process on purpose, so a
+  // quit is where they end — unless it is a restart, which is the reason they
+  // live there. Killed before the sweep below, so the copy it makes is of a
+  // folder nothing is still writing to.
+  if (!restarting) sessions.killAll();
   try { startupScripts.stopAll(); } catch (err) { console.error('Could not stop startup scripts', err); }
   // The sampler is a child of ours like any other, and one left behind would be
   // a PowerShell looping over every process on the machine with nobody reading
@@ -791,7 +856,7 @@ app.on('before-quit', () => {
   if (responder) { responder.close(); responder = null; }
   server.dispose();
   // config is null if we are quitting before ever becoming ready.
-  if (!config || !config.backupEnabled) return;
+  if (restarting || !config || !config.backupEnabled) return;
   sweepDetached(listProjects(projectsRoot()).map((p) => p.path), { root: config.backupRoot });
 });
 
@@ -817,10 +882,18 @@ function childEnv() {
  * and the phone both go through the registry, so neither can start a terminal
  * the other does not know about.
  */
-function spawnSession({ cwd, command, cols, rows }) {
+function spawnSession({ id, cwd, command, cols, rows }) {
   const shell = defaultShell();
   const startDir = cwd && fs.existsSync(cwd) ? cwd : os.homedir();
   const args = argsFor(shell, command);
+
+  // The usual case: the pty lives in the host and outlives this process.
+  // Failures to spawn come back from there a moment later, printed into the
+  // terminal itself.
+  if (!hostFailed) {
+    const proc = host.spawn(id, shell.file, args, ptyOptions({ cols, rows, cwd: startDir }));
+    return { proc, shell: path.basename(shell.file), cwd: startDir, args };
+  }
 
   // What is thrown here ends up on someone's screen, and "spawn ENOENT" on its
   // own is not something anyone can act on. The shell it tried, the arguments
@@ -837,7 +910,43 @@ function spawnSession({ cwd, command, cols, rows }) {
   return { proc, shell: path.basename(shell.file), cwd: startDir, args };
 }
 
+// ------------------------------------------------------------------ pty host
+
+/**
+ * The process the terminals live in, so that Hangar can restart - to pick up a
+ * change to itself - without ending them. See `pty-host.js`.
+ *
+ * Started with this same executable in Node mode, detached, so it is nobody's
+ * child: this process closing, or crashing, leaves the host running.
+ */
+let hostFailed = false;
+const host = createHostClient({
+  address: hostAddress(app.getPath('userData')),
+  launch: () => {
+    const logFile = path.join(app.getPath('userData'), 'pty-host.log');
+    const child = spawnProcess(process.execPath, [path.join(__dirname, 'pty-host.js'), hostAddress(app.getPath('userData')), logFile], {
+      detached: true,
+      stdio: 'ignore',
+      windowsHide: true,
+      cwd: os.homedir(),
+      env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
+    });
+    child.on('error', (err) => console.error('Hangar: could not start the pty host', err));
+    child.unref();
+  },
+  log: (line) => { if (process.env.HANGAR_DEBUG) console.log(`[pty-host] ${line}`); },
+});
+
 const sessions = createSessions({ spawn: spawnSession });
+
+// Terminals the previous Hangar left running.
+host.onAdopt((p) => sessions.adopt(p));
+
+// The host keeps each terminal's summary so the next Hangar can name it, put it
+// under the right project and pick up where the stage dot was.
+sessions.on('session', ({ kind, session }) => {
+  if (kind === 'created' || kind === 'updated') host.setMeta(session.id, session);
+});
 
 function toWindow(channel, payload) {
   if (win && !win.isDestroyed()) win.webContents.send(channel, payload);
@@ -981,7 +1090,11 @@ function spawnHelperHint() {
 }
 
 function spawnPty(shell, args, { cols, rows, cwd }) {
-  return pty.spawn(shell.file, args, {
+  return pty.spawn(shell.file, args, ptyOptions({ cols, rows, cwd }));
+}
+
+function ptyOptions({ cols, rows, cwd }) {
+  return {
     name: 'xterm-256color',
     cols: cols || 80,
     rows: rows || 24,
@@ -995,7 +1108,7 @@ function spawnPty(shell, args, { cols, rows, cwd }) {
     // alt screen through means the TUI gets its own buffer and everything
     // printed before it comes back untouched when it exits.
     useConptyDll: process.platform === 'win32',
-  });
+  };
 }
 
 // TEMP paste-debug: remove once the double right-click paste is found.

@@ -26,6 +26,9 @@ contextBridge.exposeInMainWorld('hangar', {
   // side that keeps the list can name one.
   create: (opts) => ipcRenderer.invoke('pty:create', opts),
   listSessions: () => ipcRenderer.invoke('sessions:list'),
+  // Restart Hangar itself, leaving every terminal running (they live in the
+  // pty host, not in the app).
+  restart: () => ipcRenderer.send('app:restart'),
   history: (id, seq) => ipcRenderer.invoke('sessions:history', { id, seq }),
 
   // Claude's own record of what has been worked on here, which is nothing to do

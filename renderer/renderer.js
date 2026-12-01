@@ -2207,6 +2207,9 @@ window.addEventListener('keydown', (e) => {
       case 'KeyB': swallow(); zen = !zen; syncChrome(); return;
       case 'KeyF': swallow(); openFind(); return;
       case 'KeyP': swallow(); openProcs(); return;
+      // Restart Hangar to pick up a change to it. The terminals live in the
+      // pty host and carry on through it.
+      case 'KeyR': swallow(); api.restart(); return;
       case 'KeyC': swallow(); copySelection(); return;
       case 'KeyV': swallow(); pasteClipboard(); return;
       case 'KeyK': {

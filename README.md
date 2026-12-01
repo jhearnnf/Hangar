@@ -253,6 +253,36 @@ order lives in a registry blob that merely references these files, so deleting o
 a slot Explorer can't resolve — a blank page on the taskbar that survives restarts. Unpin
 spares by right-clicking them.
 
+## Updating Hangar without losing the terminals
+
+The terminals do not live in Hangar. They live in a small background process, the pty
+host (`pty-host.js`), which Hangar starts the first time it needs a terminal and talks to
+over a local named pipe. Hangar can quit, crash or restart and the host keeps every shell
+running, reading its output into a ring buffer. The next Hangar to start connects to the
+same host, picks every terminal back up under its project and replays what it printed.
+
+So changing Hangar from inside one of its own terminals works:
+
+- **`npm run restart`**, typed in any Hangar terminal (the agent can run it too), asks the
+  running Hangar to restart. **Ctrl+Shift+R** and the tray's **Restart Hangar** do the same.
+- The restart reloads everything (main process, preload, window), and the terminal that
+  asked for it is still running when the new window comes up.
+
+Some things do not survive a restart:
+
+- **Quit** still ends every terminal, as it always has. Only a restart, or a crash, leaves
+  them running.
+- Startup scripts belong to Hangar rather than to the host, so they are stopped by a
+  restart.
+- A phone that had taken a terminal's width gives it back to the desktop.
+- Replay goes back about half a megabyte per terminal, the same as for a phone.
+- `pty-host.js` itself can only change once every terminal has closed. Then the host exits
+  and the next one starts from the new file. It is kept small for that reason.
+
+The host's own log is `pty-host.log`, next to `config.json` in Hangar's settings folder.
+Each `--user-data-dir` gets its own host, so a test copy of Hangar never touches the real
+one's terminals.
+
 ## Why it doesn't drop output
 
 Two things Cursor's embedded terminal gets wrong:
@@ -895,6 +925,7 @@ shell rather than being stolen by the app.
 | `Ctrl+Shift+P` | What the terminals are running |
 | `Ctrl+Shift+C` / `Ctrl+Shift+V` | Copy / paste |
 | `Ctrl+Shift+K` | Clear scrollback |
+| `Ctrl+Shift+R` | Restart Hangar; the terminals keep running |
 | `Ctrl+Shift+B` | Zen — hide sidebar and tab bar both |
 | `F11` | Real full screen |
 | `Ctrl+=` / `Ctrl+-` / `Ctrl+0` | Font size |

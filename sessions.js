@@ -66,6 +66,9 @@ function createSessions(options = {}) {
       altScreen: s.altScreen,
       startedAt: s.startedAt,
       seq: s.seq,
+      // Only so a restarted Hangar adopting this terminal knows whether the
+      // name came from the session or was a guess it may still improve on.
+      namedBySession: s.namedBySession,
     };
   }
 
@@ -90,9 +93,11 @@ function createSessions(options = {}) {
     // one `+` click builds two tabs for one shell.
     origin = 'desktop',
   }) {
-    const started = spawn({ cwd: projectPath, command, cols, rows });
-
+    // The id goes out with the spawn: the pty may live in another process
+    // (`pty-host.js`), which has to be able to name it to whoever asks later.
     const id = `s${++counter}-${Date.now().toString(36)}`;
+    const started = spawn({ id, cwd: projectPath, command, cols, rows });
+
     const s = {
       id,
       projectPath,
@@ -130,6 +135,78 @@ function createSessions(options = {}) {
       classifyTimer: null,
     };
 
+    wire(s);
+    sessions.set(id, s);
+    announce('created', s);
+    return summary(s);
+  }
+
+  /**
+   * Take on a terminal that was already running before this registry existed —
+   * one the pty host kept alive while Hangar restarted. `meta` is the summary
+   * this registry's predecessor last handed the host; `buffer` is what the
+   * terminal printed, up to `seq`, as far back as the host's ring goes.
+   */
+  function adopt({ id, proc, pid, meta, seq = 0, buffer = '' }) {
+    const m = meta || {};
+    const text = String(buffer || '');
+    const s = {
+      id,
+      projectPath: m.projectPath || null,
+      projectName: m.projectName || null,
+      command: m.command || null,
+      shell: m.shell || null,
+      cwd: m.cwd || m.projectPath || null,
+      args: m.args || [],
+      pid: pid != null ? pid : (proc.pid != null ? proc.pid : m.pid),
+      proc,
+
+      cols: m.cols || 80,
+      rows: m.rows || 24,
+      // A phone that owned the width did not survive the restart.
+      sizeOwner: 'desktop',
+      origin: m.origin || 'desktop',
+
+      title: m.title || m.command || 'shell',
+      namedBySession: Boolean(m.namedBySession),
+      state: m.state || 'ready',
+      startedAt: m.startedAt || Date.now(),
+
+      seq,
+      bytes: Math.min(text.length, seq),
+      chunks: text ? [{ end: seq, data: text }] : [],
+
+      altScreen: Classify.altScreenAfter(Boolean(m.altScreen), text),
+      recent: Classify.stripAnsi(text).slice(-RECENT_CHARS),
+      dirty: false,
+      paused: false,
+      idleTimer: null,
+      classifyTimer: null,
+    };
+    while (s.bytes > scrollbackBytes && s.chunks.length) {
+      // Trim the one big chunk down to the ring's size.
+      const c = s.chunks[0];
+      c.data = c.data.slice(-scrollbackBytes);
+      s.bytes = c.data.length;
+    }
+
+    wire(s);
+    sessions.set(id, s);
+    announce('created', s);
+    return summary(s);
+  }
+
+  function wire(s) {
+    const { id } = s;
+
+    // The host answers with the pid a moment after the spawn.
+    if (typeof s.proc.onPid === 'function') {
+      s.proc.onPid((pid) => {
+        s.pid = pid;
+        if (sessions.has(id)) announce('updated', s);
+      });
+    }
+
     // Claude Code publishes its session summary as the terminal title. That
     // beats anything we can infer from keystrokes, so the first real one takes
     // the terminal over for good.
@@ -154,10 +231,6 @@ function createSessions(options = {}) {
       emitter.emit('exit', { id, exitCode });
       announce('closed', s);
     });
-
-    sessions.set(id, s);
-    announce('created', s);
-    return summary(s);
   }
 
   function setTitle(s, title) {
@@ -342,6 +415,7 @@ function createSessions(options = {}) {
     on: emitter.on.bind(emitter),
     off: emitter.off.bind(emitter),
     create,
+    adopt,
     list: () => [...sessions.values()].map(summary),
     get: (id) => (sessions.has(id) ? summary(sessions.get(id)) : null),
     has: (id) => sessions.has(id),
