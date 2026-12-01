@@ -1474,6 +1474,14 @@ async function adoptSession(summary) {
   // arrives by, and the window has to know it does not own the width yet.
   tab.sizeOwner = summary.sizeOwner;
 
+  // The history about to be replayed was drawn for the pty's size, so the pane
+  // has to be that size while it is written. Left at the 80x24 a hidden pane is
+  // built with, a wider TUI's redraws land chopped at column 80 — and showing
+  // the pane later fits it back to the size the pty already is, so nothing is
+  // resized, nothing repaints, and the mangled screen stays. Done before the
+  // resize handler is wired, so this tells the pty nothing it does not know.
+  if (summary.cols > 0 && summary.rows > 0) tab.term.resize(summary.cols, summary.rows);
+
   wireLiveTab(tab);
 
   // Only if there is nothing to interrupt. A terminal opened on the phone
@@ -1672,6 +1680,15 @@ function wireLiveTab(tab) {
         && (e.ctrlKey !== e.altKey)) {
       tab.paste.arm();
       return true;
+    }
+    // Shift+Backspace and Shift+Delete take out a whole word, back or forward.
+    // Sent as Alt+Backspace and Alt+D, the word deletes Claude Code, Codex and
+    // readline shells all already know.
+    if (e.type === 'keydown' && e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey
+        && (e.key === 'Backspace' || e.key === 'Delete')) {
+      e.preventDefault();
+      sendInput(tab, e.key === 'Backspace' ? '\u001b\u007f' : '\u001bd');
+      return false;
     }
     if (e.type !== 'keydown' || e.key !== 'Enter') return true;
     if (!e.shiftKey || e.ctrlKey || e.altKey || e.metaKey) return true;
@@ -2237,6 +2254,23 @@ window.addEventListener('keydown', (e) => {
   }
 
   if (e.key === 'Escape' && !findBar.hidden) { swallow(); closeFind(); }
+
+  // Typing with focus somewhere other than a text field (a sidebar button, the
+  // page itself) goes to the open terminal, so there is no need to click back
+  // into it first. The key that moved focus is sent along rather than lost.
+  if (!ctrl && !e.altKey && e.key.length === 1 && !e.isComposing) {
+    const tab = tabs.get(activeId);
+    const target = document.activeElement;
+    const inTerminal = tab && tab.pane.contains(target);
+    const editable = target && target.closest && target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])');
+    // Space still presses a focused button rather than typing.
+    const pressing = e.key === ' ' && target && target.closest && target.closest('button, summary, [role="button"]');
+    if (tab && !inTerminal && !editable && !pressing) {
+      swallow();
+      tab.term.focus();
+      tab.term.input(e.key, true);
+    }
+  }
 }, true);
 
 $('newtab').addEventListener('click', () => {
