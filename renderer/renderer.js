@@ -1578,6 +1578,12 @@ function buildTab({ id, projectPath, projectName, title, state }) {
     smoothScrollDuration: 0,
     windowsPty: { backend: 'conpty' },
     theme: THEME,
+    // OSC 8 hyperlinks (the ones Claude Code prints). xterm's default asks
+    // "this link could be dangerous" and then calls window.open(), which
+    // Hangar blocks; open them straight in the default browser instead.
+    linkHandler: {
+      activate: (_event, uri) => window.hangar.openLink(uri),
+    },
   });
 
   const fit = new FitAddon.FitAddon();
