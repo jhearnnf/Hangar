@@ -2,7 +2,7 @@ import { it, expect, vi } from 'vitest';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const { pathCandidates, splitPath } = require('../renderer/path-links');
-const { toAbsolute, resolveCandidate, openPathLink } = require('../file-links');
+const { toAbsolute, resolveCandidate, resolveCandidates, openPathLink } = require('../file-links');
 
 const texts = (line) => pathCandidates(line).map((c) => c.text);
 
@@ -29,13 +29,57 @@ it('splits the folder part from the name', () => {
   expect(splitPath('main.js')).toEqual({ folderEnd: 0 });
 });
 
-it('turns printed paths into absolute ones', () => {
-  const o = { cwd: 'C:\\proj', home: 'C:\\Users\\J', platform: 'win32' };
-  expect(toAbsolute('/c/Users/x', o)).toMatch(/^C:[\\/]Users[\\/]x$/);
-  expect(toAbsolute('/tmp/x', o)).toBe(null);
-  expect(toAbsolute('~/a.md', o)).toMatch(/Users[\\/]J[\\/]a\.md$/);
-  expect(toAbsolute('src/a.js', o)).toMatch(/proj[\\/]src[\\/]a\.js$/);
-  expect(toAbsolute('src/a.js', { ...o, cwd: null })).toBe(null);
+it('turns printed paths into absolute ones, relative ones under every root', () => {
+  const o = { cwd: 'C:\\Users\\J\\Desktop\\Proj', home: 'C:\\Users\\J', platform: 'win32' };
+  expect(toAbsolute('/c/Users/x', o)).toEqual(['C:\\Users\\x']);
+  expect(toAbsolute('/tmp/x', o)).toEqual([]);
+  expect(toAbsolute('~/a.md', o)).toEqual(['C:\\Users\\J\\a.md']);
+  expect(toAbsolute('src/a.js', { ...o, near: ['D:\\near'] })).toEqual([
+    'C:\\Users\\J\\Desktop\\Proj\\src\\a.js',
+    'D:\\near\\src\\a.js',
+    'C:\\Users\\J\\Desktop\\src\\a.js',
+    'C:\\Users\\J\\src\\a.js',
+    'C:\\Users\\J\\.claude\\src\\a.js',
+    'C:\\Users\\J\\.codex\\src\\a.js',
+  ]);
+  expect(toAbsolute('...\\projects\\x', o)).toContain('C:\\Users\\J\\.claude\\projects\\x');
+  expect(toAbsolute('src/a.js', { platform: 'win32' })).toEqual([]);
+});
+
+it('finds the names in an agent reply about moving a folder', async () => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const path = require('node:path');
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'hangar-links-'));
+  const projects = path.join(home, 'Desktop', 'Cursor Projects');
+  const cwd = path.join(projects, 'Plugin_AI_MIDI');
+  const bracket = path.join(projects, '3D', 'Scarlett_Bracket');
+  const memory = path.join(home, '.claude', 'projects', 'C--x-Plugin-AI-MIDI', 'memory');
+  for (const d of [cwd, bracket, memory]) fs.mkdirSync(d, { recursive: true });
+  fs.writeFileSync(path.join(bracket, 'make_bracket.py'), '');
+  fs.writeFileSync(path.join(bracket, 'NOTES.md'), '');
+  fs.writeFileSync(path.join(memory, 'MEMORY.md'), '');
+  try {
+    // Nearest first, as the renderer sends them.
+    const texts = [
+      'NOTES.md', 'Scarlett_Bracket', 'make_bracket.py', 'Cursor Projects\\3D', 'MEMORY.md',
+      '...\\projects\\C--x-Plugin-AI-MIDI\\memory\\MEMORY.md).', 'nothing_here', 'Notes',
+    ];
+    const got = await resolveCandidates(texts, { cwd, home });
+    expect(got.map((r) => r && r.path)).toEqual([
+      path.join(bracket, 'NOTES.md'),
+      bracket,
+      path.join(bracket, 'make_bracket.py'),
+      path.join(projects, '3D'),
+      path.join(memory, 'MEMORY.md'),
+      path.join(memory, 'MEMORY.md'),
+      null,
+      null,
+    ]);
+    expect(got[5].length).toBe(texts[5].length - 2);
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
 });
 
 it('cuts a candidate back to the longest path that exists', async () => {
@@ -69,15 +113,20 @@ it('reveals rather than opens anything that would run', async () => {
 });
 
 function fakeTerm(rows, cols) {
-  const line = (s, wrapped) => ({
+  // styled: a mask the length of the text, '^' under coloured characters.
+  const line = (s, wrapped, styled = '') => ({
     isWrapped: wrapped,
     length: cols,
-    getCell: (x) => ({ getWidth: () => 1, getChars: () => (s[x] && s[x] !== ' ' ? s[x] : '') }),
+    getCell: (x) => ({
+      getWidth: () => 1,
+      getChars: () => (s[x] && s[x] !== ' ' ? s[x] : ''),
+      isFgDefault: () => styled[x] !== '^',
+    }),
   });
   let provider;
   return {
     cols,
-    buffer: { active: { getLine: (y) => (rows[y] ? line(rows[y].text.padEnd(cols), rows[y].wrapped) : undefined) } },
+    buffer: { active: { getLine: (y) => (rows[y] ? line(rows[y].text.padEnd(cols), rows[y].wrapped, rows[y].styled) : undefined) } },
     registerLinkProvider: (p) => { provider = p; return { dispose() {} }; },
     links: (row) => new Promise((done) => provider.provideLinks(row, done)),
   };
@@ -101,4 +150,32 @@ it('links the folder and the name separately, across a soft wrap', async () => {
   folder.activate();
   name.activate();
   expect(open.mock.calls).toEqual([['C:\\ab\\cd.txt', 'reveal'], ['C:\\ab\\cd.txt', 'open']]);
+});
+
+it('joins a path the agent wrapped itself, and links coloured bare names', async () => {
+  const { attachPathLinks } = require('../renderer/path-links');
+  const term = fakeTerm([
+    { text: '  move Bracket_X into', styled: '       ^^^^^^^^^' },
+    { text: '  see (...\\pr\\memory', wrapped: false },
+    { text: '  \\NOTE.md) and more', wrapped: false },
+  ], 21);
+  const seen = [];
+  attachPathLinks(term, {
+    cwd: () => 'C:\\p',
+    resolve: async (_cwd, list) => {
+      seen.push(...list);
+      return list.map((t) => {
+        if (t === 'Bracket_X') return { length: 9, path: 'C:\\p\\Bracket_X' };
+        if (t.startsWith('...\\pr\\memory\\NOTE.md')) return { length: 21, path: 'C:\\h\\pr\\memory\\NOTE.md' };
+        return null;
+      });
+    },
+    open: () => {},
+  });
+  const first = await term.links(1);
+  expect(first.map((l) => l.text)).toEqual(['Bracket_X']);
+  expect(seen).not.toContain('move');
+  const second = await term.links(3);
+  expect(second.map((l) => l.text)).toEqual(['...\\pr\\memory\\', 'NOTE.md']);
+  expect(second[1].range).toEqual({ start: { x: 4, y: 3 }, end: { x: 10, y: 3 } });
 });
