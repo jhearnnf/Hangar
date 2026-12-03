@@ -7,6 +7,8 @@ contextBridge.exposeInMainWorld('hangar', {
   loadWorkspace: (projectPath) => ipcRenderer.invoke('workspace:load', projectPath),
   openApp: (url) => ipcRenderer.invoke('workspace:open-app', url),
   openLink: (url) => ipcRenderer.invoke('link:open', url),
+  resolvePaths: (cwd, texts) => ipcRenderer.invoke('paths:resolve', { cwd, texts }),
+  openPath: (target, how) => ipcRenderer.invoke('paths:open', { target, how }),
   startupState: (projectPath) => ipcRenderer.invoke('startup:state', projectPath),
   startScripts: (projectPath, commands) => ipcRenderer.invoke('startup:start', { projectPath, commands }),
   stopScripts: (projectPath) => ipcRenderer.invoke('startup:stop', projectPath),

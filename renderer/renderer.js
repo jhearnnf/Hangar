@@ -1,6 +1,6 @@
 'use strict';
 
-/* global Terminal, FitAddon, WebglAddon, SearchAddon, WebLinksAddon, Unicode11Addon, Classify, ProjectName, Agents */
+/* global Terminal, FitAddon, WebglAddon, SearchAddon, WebLinksAddon, Unicode11Addon, Classify, ProjectName, Agents, PathLinks */
 
 const api = window.hangar;
 const runningServers = new Set();
@@ -1604,6 +1604,13 @@ function buildTab({ id, projectPath, projectName, title, state }) {
     event.preventDefault();
     window.hangar.openLink(uri);
   }));
+  // File and folder paths an agent prints: the folder part shows the item in
+  // its folder, the name opens it. Relative paths are read from the project.
+  PathLinks.attachPathLinks(term, {
+    cwd: () => projectPath,
+    resolve: (cwd, texts) => window.hangar.resolvePaths(cwd, texts),
+    open: (target, how) => window.hangar.openPath(target, how),
+  });
 
   term.loadAddon(new Unicode11Addon.Unicode11Addon());
   term.unicode.activeVersion = '11';

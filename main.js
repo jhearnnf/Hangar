@@ -35,6 +35,8 @@ const {
 const Agents = require('./agents');
 const workspace = require('./project-workspace');
 const { localAppUrl } = require('./renderer/local-app-url');
+const { resolveCandidates, openPathLink } = require('./file-links');
+const { fileURLToPath } = require('url');
 ipcMain.handle('workspace:open-app', async (_event, value) => {
   const url = localAppUrl(value);
   if (!url) throw new Error('Enter a valid localhost URL.');
@@ -54,10 +56,24 @@ function externalLink(value) {
   }
 }
 function openLinkExternally(value) {
+  // file: links (OSC 8 from an agent naming a file it wrote) open like a
+  // clicked path: shown in their folder if opening them would run them.
+  if (/^file:/i.test(String(value))) {
+    let target;
+    try { target = fileURLToPath(String(value)); } catch { return; }
+    openPathLink(target, 'open', { shell: electronShell }).catch(() => {});
+    return;
+  }
   const url = externalLink(value);
   if (url) electronShell.openExternal(url).catch(() => {});
 }
 ipcMain.handle('link:open', (_event, value) => openLinkExternally(value));
+// File and folder paths printed in a terminal (renderer/path-links.js).
+ipcMain.handle('paths:resolve', (_event, { cwd, texts }) => resolveCandidates(texts, {
+  cwd: typeof cwd === 'string' && path.isAbsolute(cwd) ? cwd : null,
+  home: os.homedir(),
+}));
+ipcMain.handle('paths:open', (_event, { target, how }) => openPathLink(target, how === 'reveal' ? 'reveal' : 'open', { shell: electronShell }));
 const { createStartupScripts } = require('./startup-scripts');
 const startupScripts = createStartupScripts({ changed: (state) => toWindow('startup:changed', state) });
 ipcMain.handle('startup:state', (_event, projectPath) => {
