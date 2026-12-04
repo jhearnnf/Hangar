@@ -4,6 +4,8 @@
 
 const api = window.hangar;
 const runningServers = new Set();
+// Before the workspace, which tells it when a notes page is swapped in.
+window.noteLinks = window.attachNoteLinks(document.getElementById('notebody'), api);
 const projectWorkspace = window.createProjectWorkspace(api, (runtime) => {
   if (runtime.running) runningServers.add(runtime.projectPath);
   else runningServers.delete(runtime.projectPath);

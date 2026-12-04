@@ -181,6 +181,7 @@ window.createProjectWorkspace = function (api, runtimeChanged = () => {}) {
     const state = current;
     title.value = state.pages[state.index].title;
     body.value = state.pages[state.index].body;
+    window.noteLinks?.refresh();
     el('notecount').textContent = `${state.index + 1} / ${state.pages.length}`;
     el('noteprev').disabled = state.index === 0;
     el('notenext').disabled = state.index === state.pages.length - 1;
@@ -234,6 +235,7 @@ window.createProjectWorkspace = function (api, runtimeChanged = () => {}) {
       current = null;
       loading = false;
       commands.value = title.value = body.value = '';
+      window.noteLinks?.refresh();
       appUrl.value = '';
       paintAppLink();
       updateScrollHint();
