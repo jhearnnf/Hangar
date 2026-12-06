@@ -453,6 +453,24 @@ body.workspace-resizing, body.workspace-resizing * { cursor: ns-resize !importan
   transition: width 200ms ease, background-color 200ms ease;
 }
 
+/* The weekly bar marks where each day of the window ends, so an even pace is
+   readable at a glance: under the line for today is on track. The overlay is
+   six sevenths wide so its repeating stripe lands on 1/7 .. 6/7 and never on
+   the track's own end. Drawn over the fill so the marks survive it. */
+.usage-track.days { position: relative; }
+.usage-track.days::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: calc(100% * 6 / 7);
+  background: repeating-linear-gradient(to right,
+    transparent 0 calc(100% / 6 - 1px),
+    rgba(232, 145, 58, 0.55) calc(100% / 6 - 1px) calc(100% / 6));
+  pointer-events: none;
+}
+
 /* Warm, then hot. The stage palette is already the app's vocabulary for
    "getting on with it" versus "pay attention", so the bars borrow it. */
 .usage-fill.warn { background: var(--st-implementing); }
