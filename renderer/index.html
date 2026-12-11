@@ -173,6 +173,15 @@
           <p id="emptyhint">Select a project to view its notes, startup scripts and terminals.</p>
         </div>
       </div>
+      <!-- Flashes the project's name over its terminal when the window comes
+           back, so typing does not land in the wrong project. Never takes the
+           mouse or the keyboard. -->
+      <div id="projectflash" class="project-flash" aria-hidden="true">
+        <div class="project-flash-inner">
+          <span id="projectflashname" class="project-flash-name"></span>
+          <span id="projectflashterm" class="project-flash-term"></span>
+        </div>
+      </div>
     </div>
   </main>
 </div>

@@ -1814,9 +1814,99 @@ body.hide-sensor-watts .sensors-caret { grid-column: 4; }
   position: absolute;
   inset: 0;
   padding: 6px 4px 6px 10px;
+  /* xterm's fit reads this element's computed height and width as the room
+     it has. Under the global border-box those include the padding, so it
+     counted 12px too many vertically and now and then fitted one row more
+     than shows, clipping the bottom line (Claude Code's status line). */
+  box-sizing: content-box;
 }
 
 .pane[hidden] { display: none; }
+
+/* The project's name, huge, over its terminal for a moment after the window
+   comes back. Each project gets its own hue (--flash-hue, set from its name)
+   so two similar names still look different at a glance. pointer-events:
+   none, so the first keystroke goes straight to the terminal underneath.
+   Its bottom is set from the script to stop above the line being typed on,
+   and fades out there rather than ending on a hard edge. */
+.project-flash {
+  --flash-hue: 210;
+  position: absolute;
+  inset: 0;
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 36px), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 36px), transparent);
+  z-index: 20;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  visibility: hidden;
+  overflow: hidden;
+  container-type: size;
+  background:
+    radial-gradient(ellipse at center, hsl(var(--flash-hue) 80% 45% / .28), transparent 70%),
+    rgba(10, 12, 17, .78);
+  /* No backdrop-filter: a live blur over xterm's WebGL canvas left stale and
+     missing glyphs behind, and a blur that outstayed the animation. */
+}
+.project-flash.show { visibility: visible; animation: flash-wash 1.6s cubic-bezier(.2, .7, .2, 1) both; }
+.project-flash-inner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1.2cqh;
+  max-width: 92cqw;
+  text-align: center;
+}
+.project-flash-name {
+  font: 800 clamp(48px, 15cqw, 220px) / 1 "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  letter-spacing: -.03em;
+  overflow-wrap: anywhere;
+  background: linear-gradient(120deg,
+    hsl(var(--flash-hue) 95% 72%) 0%,
+    #fff 45%,
+    hsl(calc(var(--flash-hue) + 40) 95% 70%) 55%,
+    hsl(var(--flash-hue) 95% 65%) 100%);
+  background-size: 250% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 0 28px hsl(var(--flash-hue) 90% 55% / .55));
+}
+.project-flash-term {
+  font: 500 clamp(12px, 1.8cqw, 22px) / 1.2 "Segoe UI", system-ui, sans-serif;
+  letter-spacing: .3em;
+  text-transform: uppercase;
+  color: hsl(var(--flash-hue) 60% 80% / .8);
+}
+.project-flash.show .project-flash-name { animation: flash-name 1.6s cubic-bezier(.16, 1, .3, 1) both, flash-sheen 1.6s ease-out both; }
+.project-flash.show .project-flash-term { animation: flash-term 1.6s cubic-bezier(.16, 1, .3, 1) both; }
+@keyframes flash-wash {
+  0% { opacity: 0; }
+  10% { opacity: 1; }
+  65% { opacity: 1; }
+  100% { opacity: 0; }
+}
+@keyframes flash-name {
+  0% { transform: scale(1.18); letter-spacing: .08em; filter: blur(14px) drop-shadow(0 0 28px hsl(var(--flash-hue) 90% 55% / .55)); opacity: 0; }
+  22% { transform: scale(1); letter-spacing: -.03em; filter: blur(0) drop-shadow(0 0 28px hsl(var(--flash-hue) 90% 55% / .55)); opacity: 1; }
+  70% { transform: scale(.985); opacity: 1; }
+  100% { transform: scale(.96); opacity: 0; }
+}
+@keyframes flash-sheen {
+  0% { background-position: 100% 0; }
+  100% { background-position: 0% 0; }
+}
+@keyframes flash-term {
+  0%, 12% { transform: translateY(12px); opacity: 0; }
+  32% { transform: none; opacity: 1; }
+  70% { opacity: 1; }
+  100% { opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .project-flash.show,
+  .project-flash.show .project-flash-name,
+  .project-flash.show .project-flash-term { animation: flash-wash 1.6s linear both; }
+}
 
 /* Pictures pasted into the terminal. Small and tucked into the top-right
    corner so they never cover the prompt; one click makes a picture as big as

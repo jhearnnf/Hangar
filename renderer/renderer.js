@@ -116,10 +116,11 @@ function updateEmpty() {
 }
 
 function selectProject(project) {
+  const before = selectedProject?.path;
   selectedProject = project;
   const first = terminalsIn(project.path)[0];
   if (first) {
-    activate(first.id);
+    activate(first.id, before);
     return;
   }
   const previous = tabs.get(activeId);
@@ -1834,9 +1835,15 @@ function sendInput(tab, data) {
   api.write(tab.id, data);
 }
 
-function activate(id) {
+/**
+ * `fromPath` is the project that was current before, for callers (picking a
+ * project) that have already moved `selectedProject` on by the time they get
+ * here.
+ */
+function activate(id, fromPath = selectedProject?.path) {
   const tab = tabs.get(id);
   if (!tab) return;
+  const changedProject = fromPath !== tab.projectPath;
   activeId = id;
   selectedProject = { path: tab.projectPath, name: tab.projectName };
   projectWorkspace.show(selectedProject);
@@ -1854,6 +1861,9 @@ function activate(id) {
     if (activeId !== tab.id) return;
     refit(tab, { force: true });
     tab.term.focus();
+    // A different project under the keyboard now: say so. The focus flash
+    // waits on this same click, so it will not then repeat it.
+    if (changedProject && flashAllowed()) flashProject(tab);
   });
 }
 
@@ -2289,9 +2299,114 @@ $('newtab').addEventListener('click', () => {
 $('sidecollapse').addEventListener('click', toggleSidebar);
 $('sideexpand').addEventListener('click', toggleSidebar);
 
+// ------------------------------------------------------------ project flash
+
+/** A steady hue per project name, so each project flashes its own colour. */
+function projectHue(name) {
+  let h = 0;
+  for (const ch of name) h = (h * 31 + ch.codePointAt(0)) >>> 0;
+  return h % 360;
+}
+
+// What is on screen right now, so the focus that brought the window back and
+// the click that came with it do not play the same name twice.
+let flashShowing = null;   // { path, at }
+
+/**
+ * How much of the bottom of the pane to leave clear: the line being typed on
+ * and whatever sits under it (Claude Code's input box and status line), never
+ * less than six rows and never more than half the terminal.
+ */
+function flashClearance(tab) {
+  const pane = tab.pane;
+  const screen = pane.querySelector('.xterm-screen');
+  const term = tab.term;
+  if (!screen || !term.rows) return 0;
+  const rowHeight = screen.getBoundingClientRect().height / term.rows;
+  const buf = term.buffer.active;
+  const atBottom = buf.viewportY === buf.baseY;
+  const fromCursor = atBottom ? term.rows - buf.cursorY + 1 : 0;
+  const rows = Math.min(Math.max(6, fromCursor), Math.floor(term.rows / 2));
+  const padBottom = parseFloat(getComputedStyle(pane).paddingBottom) || 0;
+  return Math.round(rows * rowHeight + padBottom);
+}
+
+/**
+ * Say, very large, which project the keyboard is about to type into. Coming
+ * back from a browser or a video, or hopping between projects, is exactly
+ * when it is easy to lose track.
+ */
+function flashProject(tab) {
+  if (!tab || tab.pane.hidden) return;
+  const flash = $('projectflash');
+  const now = performance.now();
+  // Already saying this very thing: leave it to finish rather than restart.
+  if (flashShowing && flashShowing.path === tab.projectPath && now - flashShowing.at < 400) return;
+  flashShowing = { path: tab.projectPath, at: now };
+
+  $('projectflashname').textContent = tab.projectName;
+  $('projectflashterm').textContent = tab.title;
+  flash.style.setProperty('--flash-hue', projectHue(tab.projectName));
+  flash.style.bottom = flashClearance(tab) + 'px';
+  flash.classList.remove('show');
+  void flash.offsetWidth;   // restart the animation if it is mid-run
+  flash.classList.add('show');
+  // animationend is the usual way out, but a throttled or interrupted
+  // animation may never send it, and the wash must never be left up.
+  clearTimeout(flashEndTimer);
+  flashEndTimer = setTimeout(endFlash, 1800);
+}
+
+let flashEndTimer = 0;
+function endFlash() {
+  clearTimeout(flashEndTimer);
+  $('projectflash').classList.remove('show');
+  flashShowing = null;
+}
+$('projectflash').addEventListener('animationend', (e) => {
+  if (e.target === e.currentTarget) endFlash();
+});
+
+function flashAllowed() {
+  return !setupOpen() && !modalOpen() && !renameOpen() && !deleteOpen();
+}
+
+/*
+ * Coming back to the window. Clicking into it is often also the click that
+ * picks a different project, and that click lands just after the focus — so
+ * wait for it, and name whatever is current once it has had its say.
+ */
+let focusFlashTimer = 0;
+let focusFlashPending = false;
+
+function flashAfterFocus() {
+  focusFlashPending = false;
+  clearTimeout(focusFlashTimer);
+  if (flashAllowed()) flashProject(tabs.get(activeId));
+}
+
+window.addEventListener('pointerdown', () => {
+  if (!focusFlashPending) return;
+  clearTimeout(focusFlashTimer);
+  // pointerup then click; a turn after the pointer lets go, both have run.
+  window.addEventListener('pointerup', () => setTimeout(flashAfterFocus, 0), { once: true, capture: true });
+  // A held button should not hold the flash back for ever.
+  focusFlashTimer = setTimeout(flashAfterFocus, 600);
+}, true);
+
+window.addEventListener('blur', () => {
+  focusFlashPending = false;
+  clearTimeout(focusFlashTimer);
+});
+
 // Keep focus in the terminal when the window comes back.
 window.addEventListener('focus', () => {
   const tab = tabs.get(activeId);
+  // Keyboard (alt-tab) gets its flash almost at once; a click cancels this
+  // and waits to see what it picked.
+  focusFlashPending = true;
+  clearTimeout(focusFlashTimer);
+  focusFlashTimer = setTimeout(flashAfterFocus, 60);
   if (setupOpen()) { /* the card holds its own focus */ }
   else if (modalOpen()) modalName.focus();
   else if (renameOpen()) renName.focus();
