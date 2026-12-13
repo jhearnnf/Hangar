@@ -1861,6 +1861,13 @@ body.hide-sensor-watts .sensors-caret { grid-column: 4; }
   font: 800 clamp(48px, 15cqw, 220px) / 1 "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
   letter-spacing: -.03em;
   overflow-wrap: anywhere;
+  /* background-clip: text only fills glyphs inside the box, and at
+     line-height 1 descenders (j, g, _) and the last letter's overhang hang
+     outside it and came out unpainted. Pad the box out to cover them. The
+     bottom padding stays in the layout so the terminal name below clears
+     the descenders; the top and side padding are taken back by margins. */
+  padding: .06em .08em .24em;
+  margin: -.06em -.08em 0;
   background: linear-gradient(120deg,
     hsl(var(--flash-hue) 95% 72%) 0%,
     #fff 45%,
