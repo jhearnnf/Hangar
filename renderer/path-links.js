@@ -115,22 +115,30 @@ function readRows(buffer, centre, cols, span = CONTEXT_ROWS) {
 }
 
 /**
- * Claude Code and Codex wrap their own output: a long path is cut at the
- * right edge with a real line break and the next row starts indented. Two
- * rows look like that when the first runs to the edge with no space and the
- * next starts with a short indent.
+ * Claude Code and Codex wrap their own output with real line breaks, and the
+ * next row starts indented. A long path is cut at the right edge ('edge');
+ * a path with a space in it, like `C:\…\Cursor Projects\…`, is word-wrapped
+ * at that space, leaving the row short because the next word would not fit
+ * ('word'). Returns false when the rows don't look like either.
  */
 function continues(prev, row, cols) {
   const last = prev.chars[prev.chars.length - 1];
-  if (!last || last.ch === ' ' || last.x < cols - 4) return false;
+  if (!last || last.ch === ' ') return false;
   let lead = 0;
   while (lead < row.chars.length && row.chars[lead].ch === ' ') lead++;
-  return lead <= 8 && lead < row.chars.length;
+  if (lead > 8 || lead >= row.chars.length) return false;
+  if (last.x >= cols - 4) return 'edge';
+  let word = 0;
+  while (lead + word < row.chars.length && row.chars[lead + word].ch !== ' ') word++;
+  // A space and the word after `last`, with a little slack for the margin
+  // the agent keeps on the right.
+  return last.x + 1 + word >= cols - 5 ? 'word' : false;
 }
 
 /**
  * The rows as one text with each character's cell. Soft wraps always join;
- * with hardJoin, rows that look self-wrapped join too, minus the indent.
+ * with hardJoin, rows that look self-wrapped join too, minus the indent (and
+ * with the space back, for a word wrap).
  * Other row ends become '\n'. joins lists text offsets where a hard join is.
  */
 function compose(rows, cols, hardJoin) {
@@ -140,11 +148,18 @@ function compose(rows, cols, hardJoin) {
   rows.forEach((row, i) => {
     let chars = row.chars;
     if (i > 0 && !row.wrapped) {
-      if (hardJoin && continues(rows[i - 1], row, cols)) {
+      const how = hardJoin && continues(rows[i - 1], row, cols);
+      if (how) {
         let lead = 0;
         while (chars[lead].ch === ' ') lead++;
         chars = chars.slice(lead);
         joins.push(text.length);
+        if (how === 'word') {
+          // Put back the space the wrap took, in the cell after the row's end.
+          const last = rows[i - 1].chars[rows[i - 1].chars.length - 1];
+          text += ' ';
+          cells.push({ ch: ' ', x: last.x + 1, y: last.y, styled: last.styled });
+        }
       } else {
         text += '\n';
         cells.push(null);

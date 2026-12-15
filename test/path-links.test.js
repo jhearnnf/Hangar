@@ -179,3 +179,22 @@ it('joins a path the agent wrapped itself, and links coloured bare names', async
   expect(second.map((l) => l.text)).toEqual(['...\\pr\\memory\\', 'NOTE.md']);
   expect(second[1].range).toEqual({ start: { x: 4, y: 3 }, end: { x: 10, y: 3 } });
 });
+
+it('joins a path the agent word-wrapped at a space in it', async () => {
+  const { attachPathLinks } = require('../renderer/path-links');
+  // "see C:\a\Cursor Projects\x.pdf" wrapped by the agent at 24 columns.
+  const term = fakeTerm([
+    { text: '  see C:\\a\\Cursor', wrapped: false },
+    { text: '  Projects\\x.pdf ok', wrapped: false },
+  ], 24);
+  attachPathLinks(term, {
+    cwd: () => null,
+    resolve: async (_cwd, list) => list.map((t) => (t.startsWith('C:\\a\\Cursor Projects\\x.pdf')
+      ? { length: 26, path: 'C:\\a\\Cursor Projects\\x.pdf' } : null)),
+    open: () => {},
+  });
+  expect((await term.links(1)).map((l) => l.text)).toEqual(['C:\\a\\Cursor Projects\\']);
+  const second = await term.links(2);
+  expect(second.map((l) => l.text)).toEqual(['C:\\a\\Cursor Projects\\', 'x.pdf']);
+  expect(second[1].range).toEqual({ start: { x: 12, y: 2 }, end: { x: 16, y: 2 } });
+});
