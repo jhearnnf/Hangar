@@ -77,14 +77,17 @@ function toAbsolute(text, { cwd, home, near, platform = process.platform }) {
 // Where a printed path may stop: before a space, a line number, or punctuation.
 const CUT_BEFORE = ' :,;)]}.\'';
 
-// Paths with more spaces than this are rare; stopping there keeps a path
-// followed by a long sentence from costing a lookup per word.
-const MAX_SPACES = 5;
+// A file or folder name with more spaces than this is rare; stopping there
+// keeps a path followed by a long sentence from costing a lookup per word.
+// Counted per name, not per path: `C:\…\Cursor Projects\…\Natalie Liew -
+// Fright Nights Reference.pdf` has six spaces but no name with more than five.
+const MAX_SPACES = 8;
 
 function cutPoints(text) {
   let limit = text.length;
   for (let i = 0, spaces = 0; i < text.length; i++) {
-    if (text[i] === ' ' && ++spaces > MAX_SPACES) { limit = i; break; }
+    if (text[i] === '\\' || text[i] === '/') spaces = 0;
+    else if (text[i] === ' ' && ++spaces > MAX_SPACES) { limit = i; break; }
   }
   const points = [limit];
   for (let i = limit - 1; i > 0; i--) {

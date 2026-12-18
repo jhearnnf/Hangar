@@ -97,6 +97,17 @@ it('cuts a candidate back to the longest path that exists', async () => {
   expect(await resolveCandidate('C:\\nowhere at all', o)).toBe(null);
 });
 
+it('finds a file whose path has more spaces in all than any one name has', async () => {
+  const file = 'C:\\Users\\J\\Cursor Projects\\jhearn\\Natalie Liew - Fright Nights Reference.pdf';
+  const stat = async (p) => {
+    if (p !== file) throw new Error('ENOENT');
+    return { isDirectory: () => false };
+  };
+  if (process.platform !== 'win32') return;
+  expect(await resolveCandidate(file + ' is the one', { cwd: 'C:\\proj', platform: 'win32', stat }))
+    .toEqual({ length: file.length, path: file, dir: false });
+});
+
 it('reveals rather than opens anything that would run', async () => {
   const shell = { showItemInFolder: vi.fn(), openPath: vi.fn(async () => '') };
   const file = { isDirectory: () => false };
